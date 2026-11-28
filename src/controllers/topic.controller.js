@@ -168,7 +168,13 @@ const remove = async (req, res) => {
   try {
     const topic = await Topic.findOne({ where: { id: req.params.id, userId: req.user.id } });
     if (!topic) return res.status(404).json({ error: 'Тема не найдена' });
-    await topic.destroy();
+    // ⚠️ На проде FK Quizzes.topicId — SET NULL, а не CASCADE (колонка появилась раньше миграции,
+    // и миграция её пропустила). Без явного удаления практики трека теряли привязку
+    // и всплывали в «Моих тестах» как обычные тесты.
+    await Topic.sequelize.transaction(async (transaction) => {
+      await Quiz.destroy({ where: { topicId: topic.id }, transaction });
+      await topic.destroy({ transaction });
+    });
     res.json({ data: { id: topic.id } });
   } catch (err) {
     console.error(err);

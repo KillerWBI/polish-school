@@ -2,16 +2,21 @@ const { z } = require('zod');
 
 // POST /homework — создание ДЗ.
 // Ровно один из lessonId / individualLessonId (XOR через .refine).
-// deadline опционален, но если есть — валидная дата В БУДУЩЕМ.
+// deadline опционален, но если есть — валидная дата не в прошлом.
+// ⚠️ z.coerce.date() превращает null в 1970-01-01, а форма шлёт null, когда срок не задан —
+// поэтому пустое значение снимаем до coerce. Форма шлёт дату без времени («2026-12-01» = полночь UTC),
+// и срок «сегодня» к середине дня уже в прошлом — отсюда запас в сутки.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const optionalDate = (schema) => z.preprocess((v) => (v === '' || v === null ? null : v), schema.nullable().optional());
+
 const createHomework = z.object({
   description:        z.string().trim().min(1, 'Описание обязательно'),
   // Форма шлёт неиспользуемый id как null → принимаем null (XOR ниже трактует его как «нет»)
   lessonId:          z.uuid().nullable().optional(),
   individualLessonId: z.uuid().nullable().optional(),
   quizId:            z.uuid().nullable().optional(), // прикреплённый тест (необязательно)
-  deadline:          z.coerce.date()
-                       .refine(d => d >= new Date(), 'Дата окончания должна быть в будущем')
-                       .optional(),
+  deadline:          optionalDate(z.coerce.date()
+                       .refine(d => d.getTime() >= Date.now() - DAY_MS, 'Дата окончания должна быть в будущем')),
 }).refine(d => !!d.lessonId !== !!d.individualLessonId, {
   message: 'Нужен ровно один из lessonId / individualLessonId',
 });
@@ -20,7 +25,7 @@ const createHomework = z.object({
 // На update НЕ требуем будущую дату: учитель может чинить старое ДЗ.
 const updateHomework = z.object({
   description: z.string().trim().min(1, 'Описание не может быть пустым').optional(),
-  deadline:    z.coerce.date().optional(),
+  deadline:    optionalDate(z.coerce.date()), // null — снять срок
   quizId:      z.uuid().nullable().optional(),
 });
 
