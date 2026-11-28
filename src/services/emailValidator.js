@@ -41,28 +41,28 @@ const hasMxRecords = async (domain) => {
  *  - не disposable (mailinator и т.п.)
  *  - домен принимает почту (есть MX-записи)
  *
- * @returns {{ valid: boolean, reason?: string }}
+ * @returns {{ valid: boolean, reason?: string, code?: string }}
  */
 const validateEmail = async (email) => {
   if (!email || typeof email !== 'string') {
-    return { valid: false, reason: 'Email обязателен' };
+    return { valid: false, reason: 'Email обязателен', code: 'EMAIL_INVALID' };
   }
 
   const normalized = email.toLowerCase().trim();
 
   if (!EMAIL_REGEX.test(normalized)) {
-    return { valid: false, reason: 'Неверный формат email' };
+    return { valid: false, reason: 'Неверный формат email', code: 'EMAIL_INVALID' };
   }
 
   const domain = normalized.split('@')[1];
 
   if (DISPOSABLE_DOMAINS.has(domain)) {
-    return { valid: false, reason: 'Временные email-адреса не разрешены' };
+    return { valid: false, reason: 'Временные email-адреса не разрешены', code: 'EMAIL_DISPOSABLE' };
   }
 
   const mxOk = await hasMxRecords(domain);
   if (!mxOk) {
-    return { valid: false, reason: 'Домен не принимает почту. Проверьте email.' };
+    return { valid: false, reason: 'Домен не принимает почту. Проверьте email.', code: 'EMAIL_NO_MX' };
   }
 
   return { valid: true };

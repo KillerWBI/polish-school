@@ -9,10 +9,10 @@ const quiz = async (req, res) => {
     res.json({ data: { ...req.body, questions } });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('AI quiz error:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось сгенерировать тест' });
+    res.status(502).json({ error: err.message || 'Не удалось сгенерировать тест', code: err.code || 'AI_ERROR' });
   }
 };
 

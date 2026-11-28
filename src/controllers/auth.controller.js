@@ -103,11 +103,11 @@ const register = async (req, res) => {
     const { name, email, password } = req.body;
 
     const check = await validateEmail(email);
-    if (!check.valid) return res.status(400).json({ error: check.reason });
+    if (!check.valid) return res.status(400).json({ error: check.reason, code: check.code });
 
     const existing = await User.findOne({ where: { email } });
     if (existing) {
-      return res.status(400).json({ error: 'Аккаунт с таким email уже существует' });
+      return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
 
     const user  = await createUserWithVerification({ name, email, password, role: 'student' });
@@ -120,7 +120,7 @@ const register = async (req, res) => {
     res.status(201).json({ data: { token, csrfToken: issueCsrfToken(res), user: userResponse(user) } });
   } catch (err) {
     if (err.name === 'SequelizeUniqueConstraintError') {
-      return res.status(400).json({ error: 'Аккаунт с таким email уже существует' });
+      return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
     console.error(err);
     res.status(500).json({ error: 'Ошибка регистрации' });
@@ -137,7 +137,7 @@ const login = async (req, res) => {
     const dummyHash = '$2a$10$abcdefghijklmnopqrstuvuXXXXXXXXXXXXXXXXXXXXXXXXXXX';
     const valid = await bcrypt.compare(password, user ? user.password : dummyHash);
     if (!user || !valid) {
-      return res.status(401).json({ error: 'Неверный email или пароль' });
+      return res.status(401).json({ error: 'Неверный email или пароль', code: 'INVALID_CREDENTIALS' });
     }
 
     const token = signToken(user);
@@ -174,7 +174,7 @@ const refresh = async (req, res) => {
     // Токены, выданные до последней смены пароля, считаются отозванными:
     // сменил пароль → украденный 30-дневный refresh перестаёт работать.
     if (user.passwordChangedAt && payload.iat * 1000 < new Date(user.passwordChangedAt).getTime()) {
-      return res.status(401).json({ error: 'Сессия устарела, войдите заново' });
+      return res.status(401).json({ error: 'Сессия устарела, войдите заново', code: 'SESSION_EXPIRED' });
     }
 
     // 3) генерим НОВЫЙ access-токен (то же, что при login) — вернём его в теле
@@ -224,11 +224,11 @@ const registerTeacher = async (req, res) => {
     const { name, email, password } = req.body;
 
     const check = await validateEmail(email);
-    if (!check.valid) return res.status(400).json({ error: check.reason });
+    if (!check.valid) return res.status(400).json({ error: check.reason, code: check.code });
 
     const existing = await User.findOne({ where: { email } });
     if (existing) {
-      return res.status(400).json({ error: 'Аккаунт с таким email уже существует' });
+      return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
 
     const user  = await createUserWithVerification({ name, email, password, role: 'teacher' });
@@ -240,7 +240,7 @@ const registerTeacher = async (req, res) => {
     res.status(201).json({ data: { token, csrfToken: issueCsrfToken(res), user: userResponse(user) } });
   } catch (err) {
     if (err.name === 'SequelizeUniqueConstraintError') {
-      return res.status(400).json({ error: 'Аккаунт с таким email уже существует' });
+      return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
     console.error(err);
     res.status(500).json({ error: 'Ошибка регистрации учителя' });
@@ -254,14 +254,14 @@ const verifyEmail = async (req, res) => {
     if (!token) return res.status(400).json({ error: 'Токен обязателен' });
 
     const user = await User.findOne({ where: { emailVerificationToken: token } });
-    if (!user) return res.status(400).json({ error: 'Неверный или устаревший токен' });
+    if (!user) return res.status(400).json({ error: 'Неверный или устаревший токен', code: 'LINK_INVALID' });
 
     if (user.emailVerified) {
       return res.json({ data: { message: 'Email уже подтверждён', alreadyVerified: true } });
     }
 
     if (user.emailVerificationExpiresAt && new Date(user.emailVerificationExpiresAt) < new Date()) {
-      return res.status(400).json({ error: 'Срок действия ссылки истёк. Запросите новое письмо.' });
+      return res.status(400).json({ error: 'Срок действия ссылки истёк. Запросите новое письмо.', code: 'LINK_EXPIRED' });
     }
 
     await user.update({
@@ -282,7 +282,7 @@ const resendVerification = async (req, res) => {
   try {
     const user = await User.findByPk(req.user.id);
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
-    if (user.emailVerified) return res.status(400).json({ error: 'Email уже подтверждён' });
+    if (user.emailVerified) return res.status(400).json({ error: 'Email уже подтверждён', code: 'EMAIL_ALREADY_VERIFIED' });
 
     const { token, expiresAt } = generateVerificationToken();
     await user.update({
@@ -306,7 +306,7 @@ const changePassword = async (req, res) => {
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
     const valid = await bcrypt.compare(currentPassword, user.password);
-    if (!valid) return res.status(400).json({ error: 'Текущий пароль неверен' });
+    if (!valid) return res.status(400).json({ error: 'Текущий пароль неверен', code: 'WRONG_PASSWORD' });
 
     const hash = await bcrypt.hash(newPassword, 10);
     await user.update({ password: hash, passwordChangedAt: new Date() });
@@ -355,10 +355,10 @@ const resetPassword = async (req, res) => {
     const { token, password } = req.body;
 
     const user = await User.findOne({ where: { passwordResetToken: token } });
-    if (!user) return res.status(400).json({ error: 'Неверная или устаревшая ссылка' });
+    if (!user) return res.status(400).json({ error: 'Неверная или устаревшая ссылка', code: 'LINK_INVALID' });
 
     if (user.passwordResetExpiresAt && new Date(user.passwordResetExpiresAt) < new Date()) {
-      return res.status(400).json({ error: 'Срок действия ссылки истёк. Запросите новую.' });
+      return res.status(400).json({ error: 'Срок действия ссылки истёк. Запросите новую.', code: 'LINK_EXPIRED' });
     }
 
     const hash = await bcrypt.hash(password, 10);

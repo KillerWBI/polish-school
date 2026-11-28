@@ -6,6 +6,7 @@ const { verifySources } = require('../utils/verifySources');
 const { overLimit, planOf } = require('../config/planLimits');
 const { enforceAi } = require('../utils/aiLimit');
 const { scoreQuiz } = require('../utils/quizScore');
+const { langCodeOf, aiLanguage } = require('../utils/aiLanguage');
 
 // Вес сложности: на лёгких тестах потолок обладания ниже, 100% — только на сложных.
 const DIFFICULTY_WEIGHT = { easy: 0.6, medium: 0.8, hard: 1.0 };
@@ -87,6 +88,7 @@ const getOne = async (req, res) => {
 const create = async (req, res) => {
   try {
     const { title, subject } = req.body;
+    const language = langCodeOf(req); // язык трека = язык интерфейса при создании
 
     // Лимит числа треков + дневной лимит ИИ
     const me = await User.findByPk(req.user.id, { attributes: ['plan'] });
@@ -97,7 +99,7 @@ const create = async (req, res) => {
     let goal = null;
     let roadmap = [];
     try {
-      const rm = await generateRoadmap({ title, subject, language: 'русский' });
+      const rm = await generateRoadmap({ title, subject, language: aiLanguage(language) });
       goal = rm.goal;
       roadmap = buildRoadmap(rm.modules);
     } catch (e) {
@@ -114,6 +116,7 @@ const create = async (req, res) => {
       subject: subject || null,
       goal,
       roadmap,
+      language,
     });
     await seedSources(topic, req.user.id);
     res.status(201).json({ data: topic });
@@ -133,7 +136,7 @@ const seedSources = async (topic, userId) => {
     // Кандидатов с запасом (2 книги + 2 ссылки): с одним источник получала ~половина подтем,
     // с двумя — 14–15 из 15 (замер 2026-10-14), сохраняем первый прошедший проверку
     const suggested = await suggestSourcesForSteps({
-      topic: topic.title, steps, subject: topic.subject, language: 'русский', perStep: 2,
+      topic: topic.title, steps, subject: topic.subject, language: aiLanguage(topic.language), perStep: 2,
     });
     const checked = await Promise.all(suggested.map((it) => verifySources(it)));
     const done = new Set();
@@ -220,17 +223,17 @@ const next = async (req, res) => {
       count: type === 'open' ? 3 : 5,
       difficulty,
       type,
-      language: 'русский',
+      language: aiLanguage(topic.language),
       avoid: avoid.slice(0, 15),
     });
 
     res.json({ data: { topic: quizTopic, stepId, type, difficulty, questions } });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('topic.next:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось сгенерировать тест' });
+    res.status(502).json({ error: err.message || 'Не удалось сгенерировать тест', code: err.code || 'AI_ERROR' });
   }
 };
 
@@ -255,7 +258,7 @@ const attempt = async (req, res) => {
       teacherId: req.user.id, // владелец = проходивший
       topicId: topic.id,
       stepId,
-      topic: topic.title, type: questions.some((q) => q?.kind) ? 'mixed' : 'single', difficulty, language: 'русский',
+      topic: topic.title, type: questions.some((q) => q?.kind) ? 'mixed' : 'single', difficulty, language: aiLanguage(topic.language),
       questions, answers: answers || {}, score, total,
     });
 
@@ -291,7 +294,7 @@ const gradeOpen = async (req, res) => {
     }));
 
     // ИИ-оценка каждого ответа (0..100 + фидбек)
-    const results = await gradeOpenAnswers({ topic: quizTopic, language: 'русский', items });
+    const results = await gradeOpenAnswers({ topic: quizTopic, language: aiLanguage(topic.language), items });
     const total = qs.length;
     const avg = results.reduce((s, r) => s + r.score, 0) / total; // 0..100
     const score = Math.round((avg / 100) * total); // для отображения X/total
@@ -305,7 +308,7 @@ const gradeOpen = async (req, res) => {
       teacherId: req.user.id,
       topicId: topic.id,
       stepId,
-      topic: topic.title, type: 'open', difficulty, language: 'русский',
+      topic: topic.title, type: 'open', difficulty, language: aiLanguage(topic.language),
       questions: questionsWithFeedback, answers: answers || {}, score, total,
     });
 
@@ -314,10 +317,10 @@ const gradeOpen = async (req, res) => {
     res.json({ data: { results, avg: Math.round(avg), score, total, topic } });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('topic.gradeOpen:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось оценить ответы' });
+    res.status(502).json({ error: err.message || 'Не удалось оценить ответы', code: err.code || 'AI_ERROR' });
   }
 };
 
@@ -350,7 +353,7 @@ const theoryCreate = async (req, res) => {
 
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ
 
-    const content = await generateTheory({ title: stepTitleForAi(topic.title, step), subject: topic.subject, language: 'русский' });
+    const content = await generateTheory({ title: stepTitleForAi(topic.title, step), subject: topic.subject, language: aiLanguage(topic.language) });
     try {
       await TrackTheory.create({ ...where, userId: req.user.id, content });
       res.status(201).json({ data: content });
@@ -362,10 +365,10 @@ const theoryCreate = async (req, res) => {
     }
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('topic.theoryCreate:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось подготовить теорию' });
+    res.status(502).json({ error: err.message || 'Не удалось подготовить теорию', code: err.code || 'AI_ERROR' });
   }
 };
 
@@ -403,7 +406,7 @@ const sources = async (req, res) => {
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ
 
     const title = stepTitleForAi(topic.title, step);
-    const suggested = await suggestSources({ title, subject: topic.subject, language: 'русский', avoid });
+    const suggested = await suggestSources({ title, subject: topic.subject, language: aiLanguage(topic.language), avoid });
     const checked = await verifySources(suggested, { loose: !!loose });
 
     const toSave = newSourceRows(checked, existing, { userId: req.user.id, topicId: topic.id, stepId });
@@ -411,10 +414,10 @@ const sources = async (req, res) => {
     res.json({ data: created });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('topic.sources:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось подобрать источники' });
+    res.status(502).json({ error: err.message || 'Не удалось подобрать источники', code: err.code || 'AI_ERROR' });
   }
 };
 
@@ -455,7 +458,7 @@ const moduleSources = async (req, res) => {
 
     const [suggested, existing] = await Promise.all([
       suggestSourcesForSteps({
-        topic: topic.title, moduleTitle: steps[0].moduleTitle, steps, subject: topic.subject, language: 'русский',
+        topic: topic.title, moduleTitle: steps[0].moduleTitle, steps, subject: topic.subject, language: aiLanguage(topic.language),
       }),
       TrackSource.findAll({ where: { userId: req.user.id, topicId: topic.id, stepId: steps.map((s) => s.id) } }),
     ]);
@@ -474,10 +477,10 @@ const moduleSources = async (req, res) => {
     res.json({ data: created });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('topic.moduleSources:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось подобрать источники' });
+    res.status(502).json({ error: err.message || 'Не удалось подобрать источники', code: err.code || 'AI_ERROR' });
   }
 };
 

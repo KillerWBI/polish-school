@@ -61,15 +61,16 @@ const session = async (req, res) => {
       limit: SESSION_CAP,
     });
 
-    // Нормализуем в общий формат карточки: { id, kind, front, back, context }
+    // Нормализуем в общий формат карточки: { id, kind, front, back, context }.
+    // Подписи «Словарь»/«Учебный трек» и название языка собирает фронт — на языке интерфейса.
     const items = [
       ...cards.map((c) => ({
         id: c.id, kind: 'card', front: c.front, back: c.back,
-        context: c.topic?.title || 'Учебный трек',
+        context: c.topic?.title || null,
       })),
       ...words.map((w) => ({
         id: w.id, kind: 'vocab', front: w.word, back: w.translation, language: w.language,
-        context: w.example ? `Словарь · ${w.example}` : 'Словарь',
+        context: w.example || null,
       })),
     ].slice(0, SESSION_CAP);
 

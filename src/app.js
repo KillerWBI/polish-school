@@ -59,7 +59,7 @@ const loginLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInDev,
-  message: { error: 'Слишком много попыток входа. Попробуйте через 15 минут.' },
+  message: { error: 'Слишком много попыток входа. Попробуйте через 15 минут.', code: 'RATE_LIMIT' },
 });
 app.use('/api/v1/auth/login', loginLimiter);
 
@@ -70,7 +70,7 @@ const registerLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInDev,
-  message: { error: 'Слишком много попыток регистрации. Попробуйте позже.' },
+  message: { error: 'Слишком много попыток регистрации. Попробуйте позже.', code: 'RATE_LIMIT' },
 });
 app.use('/api/v1/auth/register',         registerLimiter);
 app.use('/api/v1/auth/register-teacher', registerLimiter);
@@ -82,7 +82,7 @@ const verifyLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInDev,
-  message: { error: 'Слишком много попыток. Попробуйте через 15 минут.' },
+  message: { error: 'Слишком много попыток. Попробуйте через 15 минут.', code: 'RATE_LIMIT' },
 });
 app.use('/api/v1/auth/verify-email',       verifyLimiter);
 app.use('/api/v1/auth/resend-verification', verifyLimiter);
@@ -96,7 +96,7 @@ const writeLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInDev,
-  message: { error: 'Слишком много запросов. Подождите минуту.' },
+  message: { error: 'Слишком много запросов. Подождите минуту.', code: 'RATE_LIMIT' },
 });
 app.use('/api/v1/payments/record',    writeLimiter);
 app.use('/api/v1/attendance/confirm', writeLimiter);
@@ -112,7 +112,7 @@ const supportLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInDev,
-  message: { error: 'Слишком много обращений. Попробуйте позже.' },
+  message: { error: 'Слишком много обращений. Попробуйте позже.', code: 'RATE_LIMIT' },
 });
 app.use('/api/v1/support/ticket', supportLimiter);
 
@@ -126,7 +126,7 @@ const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: skipInDev,
-  message: { error: 'Слишком много запросов. Попробуйте позже.' },
+  message: { error: 'Слишком много запросов. Попробуйте позже.', code: 'RATE_LIMIT' },
 });
 app.use('/api/v1', apiLimiter);
 

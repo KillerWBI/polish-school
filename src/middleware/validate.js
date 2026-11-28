@@ -8,7 +8,7 @@ const validate = (schema, source = 'body') => (req, res, next) => {
   const result = schema.safeParse(req[source]);
   if (!result.success) {
     const msg = result.error.issues[0]?.message || 'Ошибка валидации';
-    return res.status(400).json({ error: msg });
+    return res.status(400).json({ error: msg, code: 'VALIDATION' });
   }
   // В Express 5 req.query — getter (только чтение), переприсвоить нельзя.
   // Поэтому очищенные query-данные кладём в req.validatedQuery, а body/params — на место.

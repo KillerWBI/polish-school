@@ -178,10 +178,10 @@ const generate = async (req, res) => {
     res.status(201).json({ data: r.created, meta: { generated: words.length, added: r.added, skipped: r.skipped } });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('vocab.generate:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось сгенерировать слова' });
+    res.status(502).json({ error: err.message || 'Не удалось сгенерировать слова', code: err.code || 'AI_ERROR' });
   }
 };
 

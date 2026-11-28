@@ -6,6 +6,7 @@ const { fetchChargesAndPayments } = require('./payment.controller');
 const { overLimit, planOf } = require('../config/planLimits');
 const { generateQuiz } = require('../services/aiQuiz');
 const { enforceAi } = require('../utils/aiLimit');
+const { langCodeOf, aiLanguage } = require('../utils/aiLanguage');
 // FK = список 6 таблиц, где лежит ученик (см. studentFkRegistry.js). Каждый элемент —
 // объект { table:'Attendances', column:'studentId', uniqueWith:[...] }. Это и есть «где искать ученика».
 const FK = require('../utils/studentFkRegistry');
@@ -423,12 +424,14 @@ const generateTargetedQuiz = async (req, res) => {
     if (await enforceAi(res, teacherId, 'teacher')) return; // дневной лимит ИИ
 
     const count = Math.min(Math.max(Number(req.body.count) || 6, 3), 12);
+    // Тест учитель генерирует для своей библиотеки — на языке своего интерфейса
+    const language = aiLanguage(langCodeOf(req));
     const questions = await generateQuiz({
       topic: subtitles.join('; '),
       count,
       difficulty: 'medium',
       type: 'mixed', // варианты-ловушки + «впишите ответ»: проверяет знание, а не угадывание
-      language: 'русский',
+      language,
     });
 
     const label = `Слабые места: ${subtitles.slice(0, 6).join('; ')}`;
@@ -437,17 +440,17 @@ const generateTargetedQuiz = async (req, res) => {
       topic: label.slice(0, 255),
       type: 'mixed',
       difficulty: 'medium',
-      language: 'русский',
+      language,
       questions,
     });
 
     res.status(201).json({ data: quiz });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('generateTargetedQuiz:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось сгенерировать тест' });
+    res.status(502).json({ error: err.message || 'Не удалось сгенерировать тест', code: err.code || 'AI_ERROR' });
   }
 };
 

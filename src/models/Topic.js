@@ -44,6 +44,9 @@ const Topic = sequelize.define('Topic', {
     allowNull: false,
     defaultValue: false,
   },
+  // Язык контента трека (ISO-код, utils/aiLanguage). Ставится при создании по языку интерфейса;
+  // NULL — трек старше 2026-11-28, его контент на русском.
+  language: { type: DataTypes.STRING(5), allowNull: true },
 });
 
 module.exports = Topic;

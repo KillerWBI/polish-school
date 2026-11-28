@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { Topic, TrackCard } = require('../models');
+const { aiLanguage } = require('../utils/aiLanguage');
 const { generateFlashcards, generateFlashcardsFromText } = require('../services/aiQuiz');
 const { computeSr } = require('../utils/sr');
 const { enforceAi } = require('../utils/aiLimit');
@@ -29,7 +30,7 @@ const generate = async (req, res) => {
     const cards = await generateFlashcards({
       title: cardTopic,
       subject: topic.subject,
-      language: 'русский',
+      language: aiLanguage(topic.language),
       count: n,
     });
 
@@ -46,10 +47,10 @@ const generate = async (req, res) => {
     res.status(201).json({ data: created });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('trackCard.generate:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось сгенерировать карточки' });
+    res.status(502).json({ error: err.message || 'Не удалось сгенерировать карточки', code: err.code || 'AI_ERROR' });
   }
 };
 
@@ -69,7 +70,7 @@ const fromText = async (req, res) => {
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ
 
     const n = Math.min(20, Math.max(4, parseInt(count) || 10));
-    const cards = await generateFlashcardsFromText({ text, language: 'русский', count: n });
+    const cards = await generateFlashcardsFromText({ text, language: aiLanguage(topic.language), count: n });
 
     const created = await TrackCard.bulkCreate(
       cards.map((c) => ({ userId: req.user.id, topicId: topic.id, stepId, front: c.front, back: c.back, nextReviewAt: new Date() }))
@@ -77,10 +78,10 @@ const fromText = async (req, res) => {
     res.status(201).json({ data: created });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
-      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда' });
+      return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
     }
     console.error('trackCard.fromText:', err.message);
-    res.status(502).json({ error: err.message || 'Не удалось сделать карточки из текста' });
+    res.status(502).json({ error: err.message || 'Не удалось сделать карточки из текста', code: err.code || 'AI_ERROR' });
   }
 };
 

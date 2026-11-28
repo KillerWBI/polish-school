@@ -6,7 +6,14 @@ Auth header: `Authorization: Bearer <token>`
 
 Response format:
 - Success: `{ "data": ... }`
-- Error: `{ "error": "сообщение" }`
+- Error: `{ "error": "сообщение" }` — частые ошибки дополнительно несут машинный `code` (2026-11-28):
+  `VALIDATION`, `RATE_LIMIT`, `EMAIL_TAKEN`, `INVALID_CREDENTIALS`, `SESSION_EXPIRED`, `WRONG_PASSWORD`,
+  `LINK_INVALID`, `LINK_EXPIRED`, `EMAIL_ALREADY_VERIFIED`, `EMAIL_INVALID`, `EMAIL_DISPOSABLE`, `EMAIL_NO_MX`,
+  `NO_AI_KEY`, `AI_ERROR`, `AI_TIMEOUT`, `AI_UNAVAILABLE`, `AI_BUSY`, `AI_LIMIT` (+ `limit`), `PLAN_LIMIT` (+ `resource`, `max`).
+  Текст `error` — по-русски; фронт переводит по `code` (`common.json → errors.*`).
+
+Заголовок **`X-Lang`** (код языка интерфейса, `pl`/`en`/…; шлёт фронт в каждом запросе) — на этом языке ИИ пишет
+контент. Трек запоминает язык при создании (`Topic.language`); нет заголовка или язык неизвестен — русский.
 
 ---
 

@@ -153,6 +153,10 @@ const extractJson = (text) => {
   return JSON.parse(text.slice(start, end + 1));
 };
 
+// Ошибка ИИ с машинным кодом: фронт показывает её на языке интерфейса (common.json → errors.*),
+// текст — запасной, для русского интерфейса и логов.
+const aiError = (message, code) => Object.assign(new Error(message), { code });
+
 // Один запрос к AI-провайдеру с ожиданием JSON в ответе. Возвращает распарсенный объект.
 const chatJSON = async ({ user, maxTokens = 3000, temperature = 0.7, effort = 'low' }) => {
   const apiKey = process.env.AI_API_KEY;
@@ -187,7 +191,9 @@ const chatJSON = async ({ user, maxTokens = 3000, temperature = 0.7, effort = 'l
         signal: AbortSignal.timeout(AI_TIMEOUT_MS),
       });
     } catch (e) {
-      lastError = new Error(e.name === 'TimeoutError' ? 'ИИ не ответил вовремя, попробуйте ещё раз' : 'ИИ-сервис недоступен');
+      lastError = e.name === 'TimeoutError'
+        ? aiError('ИИ не ответил вовремя, попробуйте ещё раз', 'AI_TIMEOUT')
+        : aiError('ИИ-сервис недоступен', 'AI_UNAVAILABLE');
       continue;
     }
 
@@ -196,19 +202,19 @@ const chatJSON = async ({ user, maxTokens = 3000, temperature = 0.7, effort = 'l
       if (isModelGone(resp.status, json)) {
         console.warn(`[ai] модель ${model} недоступна у провайдера, пробуем следующую`);
         if (workingModel === model) workingModel = null;
-        lastError = new Error('ИИ временно недоступен');
+        lastError = aiError('ИИ временно недоступен', 'AI_UNAVAILABLE');
         continue;
       }
-      if (resp.status === 429) throw new Error('ИИ перегружен, попробуйте через минуту');
+      if (resp.status === 429) throw aiError('ИИ перегружен, попробуйте через минуту', 'AI_BUSY');
       console.error(`[ai] ${model}: ${resp.status} ${json?.error?.message}`);
-      throw new Error('Ошибка ИИ-сервиса, попробуйте ещё раз');
+      throw aiError('Ошибка ИИ-сервиса, попробуйте ещё раз', 'AI_ERROR');
     }
 
     workingModel = model;
     const text = json.choices?.[0]?.message?.content ?? '';
     return extractJson(text);
   }
-  throw lastError || new Error('ИИ временно недоступен');
+  throw lastError || aiError('ИИ временно недоступен', 'AI_UNAVAILABLE');
 };
 
 const generateQuiz = async (params) => {
