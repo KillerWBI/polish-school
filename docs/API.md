@@ -589,7 +589,7 @@ GET /users/@ivan_petrov/profile
 ```
 
 ### Модерация оплат ученика (2026-07-11)
-`PaymentRecord.status`: `pending` → `approved` / `rejected`. **В долг засчитываются только `approved`** (все агрегации `paid` фильтруют по статусу: `getDebt`, `fetchChargesAndPayments`, `getStudentDebtTotal`, analytics revenue, admin stats).
+`PaymentRecord.status`: `pending` → `approved` / `rejected`. **В долг засчитываются только `approved`** (все агрегации `paid` фильтруют по статусу: `getDebt`, `fetchChargesAndPayments`, `getStudentDebtTotal`, analytics revenue).
 - Ученик `POST /payments/student-pay` → создаётся `status='pending'` (source='student', со `screenshotUrl`), долг **не** уменьшается; учителю летит уведомление `payment_submitted`.
 - Учитель `GET /payments/pending` видит очередь со скрином; `PATCH /:id/approve` → `approved` (долг уменьшается, уведомление `payment_approved`); `PATCH /:id/reject {reason?}` → `rejected` (`rejectionReason`, уведомление `payment_rejected`).
 - Ученик `DELETE /:id` отменяет свою заявку, пока `pending`.
@@ -734,20 +734,27 @@ GET /users/@ivan_petrov/profile
 
 | Method | Path | Auth | Role | Описание |
 |--------|------|------|------|----------|
-| GET | `/admin/stats` | ✅ | admin | KPI платформы (учителя/студенты/группы/уроки/выручка) |
+| GET | `/admin/stats` | ✅ | admin | KPI платформы: только настоящие пользователи (без демо `@linguaflow.demo` и админа), подписки Paddle (MRR), ИИ за месяц, число демо-аккаунтов |
 | GET | `/admin/ai-usage` | ✅ | admin | Расход ИИ за календарный месяц против чистой выручки подписок (по тарифам + топ-20 пользователей) |
 | GET | `/admin/teachers` | ✅ | admin | Список учителей с тарифом и статусом |
-| GET | `/admin/users` | ✅ | admin | Все пользователи; фильтр `?role=&active=` |
+| GET | `/admin/users` | ✅ | admin | Все пользователи; `?role=&active=&q=` (`q` — поиск по имени/email/нику по всей базе); в ответе `subscriptionStatus` |
 | PATCH | `/admin/users/:id/deactivate` | ✅ | admin | Деактивировать пользователя (нельзя другого admin) |
 | PATCH | `/admin/users/:id/activate` | ✅ | admin | Восстановить доступ |
-| PATCH | `/admin/users/:id/role` | ✅ | admin | Сменить роль (teacher/student/admin); нельзя понизить себя |
+| PATCH | `/admin/users/:id/role` | ✅ | admin | Учитель ↔ ученик. Роль admin не выдаётся и не снимается (админ один — `ADMIN_EMAIL`) |
 | PATCH | `/admin/users/:id/plan` | ✅ | admin | Сменить тариф (только для teacher); free/pro/school |
 | GET | `/admin/support` | ✅ | admin | Обращения в поддержку; фильтр `?status=&category=`; `meta.counts` по статусам |
 | PATCH | `/admin/support/:id` | ✅ | admin | Ответить (email автору) + сменить статус |
 
 ```json
 // GET /admin/stats → Response 200
-{ "data": { "teachers": 12, "students": 145, "groups": 38, "lessons": 870, "revenue": 145000 } }
+{ "data": {
+  "users": { "teachers": 9, "students": 4, "new30": 6 },
+  "activity": { "groups": 3, "lessons": 0, "tracks": 2 },
+  "subscriptions": { "paying": 0, "mrrGross": 0, "mrrNet": 0 },
+  "plans": [{ "plan": "pro", "price": 3.99, "paying": 0 }],
+  "ai": { "spent": 0.023, "calls": 1 },
+  "demoUsers": 7
+} }
 
 // GET /admin/ai-usage → Response 200 (суммы в $; выручка — только активные подписки Paddle)
 { "data": {
