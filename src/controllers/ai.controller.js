@@ -5,7 +5,7 @@ const { enforceAi } = require('../utils/aiLimit');
 const quiz = async (req, res) => {
   try {
     if (await enforceAi(res, req.user.id, req.user.role)) return;
-    const questions = await generateQuiz(req.body);
+    const questions = await generateQuiz({ ...req.body, userId: req.user.id });
     res.json({ data: { ...req.body, questions } });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {

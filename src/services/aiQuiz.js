@@ -4,7 +4,11 @@
 //   AI_BASE_URL — базовый URL (по умолчанию Groq)
 //   AI_MODEL    — модель (по умолчанию openai/gpt-oss-120b на Groq; пробуется первой)
 // Сменить провайдера (Gemini/OpenRouter/Together/локальный Ollama) = поменять эти 3 строки в .env.
+// Платные уровни (OpenRouter) — config/aiModels.js, бюджет на них — config/aiBudget.js.
 const { normAnswer } = require('../utils/quizScore');
+const { premiumProvider, fallbackProvider, actualCostUsd, estimateCostUsd } = require('../config/aiModels');
+const { canAfford, canUsePremium } = require('../config/aiBudget');
+const { aiAccount, logAiUsage } = require('../utils/aiLimit');
 
 const DEFAULT_BASE_URL = 'https://api.groq.com/openai/v1';
 // ⚠️ 2026-10: Groq снял llama-3.3-70b-versatile — все ИИ-функции падали с «model does not exist».
@@ -157,74 +161,138 @@ const extractJson = (text) => {
 // текст — запасной, для русского интерфейса и логов.
 const aiError = (message, code) => Object.assign(new Error(message), { code });
 
-// Один запрос к AI-провайдеру с ожиданием JSON в ответе. Возвращает распарсенный объект.
-const chatJSON = async ({ user, maxTokens = 3000, temperature = 0.7, effort = 'low' }) => {
-  const apiKey = process.env.AI_API_KEY;
-  if (!apiKey) {
-    const err = new Error('AI не настроен');
-    err.code = 'NO_AI_KEY';
-    throw err;
+// Один запрос к OpenAI-совместимому API. Возвращает { json, ms } или бросает aiError.
+// err.modelGone — провайдер снял модель: вызывающий пробует следующую.
+// paid — OpenRouter: усилие «думающей» модели передаётся объектом reasoning, цена ответа приходит в usage.cost.
+const callModel = async ({ baseUrl, apiKey, model, paid = false, user, maxTokens, temperature, effort }) => {
+  const reasoning = isReasoningModel(model);
+  const started = Date.now();
+  let resp;
+  try {
+    resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: reasoning ? maxTokens + REASONING_BUDGET[effort] : maxTokens,
+        temperature,
+        ...(reasoning ? (paid ? { reasoning: { effort } } : { reasoning_effort: effort }) : {}),
+        ...(paid ? { usage: { include: true } } : {}),
+        messages: [
+          { role: 'system', content: 'Ты — помощник преподавателя. Отвечай только валидным JSON.' },
+          { role: 'user', content: user },
+        ],
+      }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    });
+  } catch (e) {
+    throw e.name === 'TimeoutError'
+      ? aiError('ИИ не ответил вовремя, попробуйте ещё раз', 'AI_TIMEOUT')
+      : aiError('ИИ-сервис недоступен', 'AI_UNAVAILABLE');
   }
+
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    if (isModelGone(resp.status, json)) {
+      throw Object.assign(aiError('ИИ временно недоступен', 'AI_UNAVAILABLE'), { modelGone: true });
+    }
+    if (resp.status === 429) throw aiError('ИИ перегружен, попробуйте через минуту', 'AI_BUSY');
+    console.error(`[ai] ${model}: ${resp.status} ${json?.error?.message}`);
+    throw aiError('Ошибка ИИ-сервиса, попробуйте ещё раз', 'AI_ERROR');
+  }
+  return { json, ms: Date.now() - started };
+};
+
+// Бесплатный Groq: модели по цепочке. Снятую провайдером или не ответившую — пропускаем.
+const callGroq = async (req) => {
+  const apiKey = process.env.AI_API_KEY;
+  if (!apiKey) throw aiError('AI не настроен', 'NO_AI_KEY');
   const baseUrl = process.env.AI_BASE_URL || DEFAULT_BASE_URL;
 
   let lastError = null;
   for (const model of modelChain()) {
-    const reasoning = isReasoningModel(model);
-    let resp;
     try {
-      resp = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: reasoning ? maxTokens + REASONING_BUDGET[effort] : maxTokens,
-          temperature,
-          ...(reasoning ? { reasoning_effort: effort } : {}),
-          messages: [
-            { role: 'system', content: 'Ты — помощник преподавателя. Отвечай только валидным JSON.' },
-            { role: 'user', content: user },
-          ],
-        }),
-        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
-      });
+      const out = await callModel({ ...req, baseUrl, apiKey, model });
+      workingModel = model;
+      return { ...out, model };
     } catch (e) {
-      lastError = e.name === 'TimeoutError'
-        ? aiError('ИИ не ответил вовремя, попробуйте ещё раз', 'AI_TIMEOUT')
-        : aiError('ИИ-сервис недоступен', 'AI_UNAVAILABLE');
-      continue;
-    }
-
-    const json = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      if (isModelGone(resp.status, json)) {
+      if (e.modelGone) {
         console.warn(`[ai] модель ${model} недоступна у провайдера, пробуем следующую`);
         if (workingModel === model) workingModel = null;
-        lastError = aiError('ИИ временно недоступен', 'AI_UNAVAILABLE');
-        continue;
+      } else if (e.code !== 'AI_TIMEOUT' && e.code !== 'AI_UNAVAILABLE') {
+        throw e;
       }
-      if (resp.status === 429) throw aiError('ИИ перегружен, попробуйте через минуту', 'AI_BUSY');
-      console.error(`[ai] ${model}: ${resp.status} ${json?.error?.message}`);
-      throw aiError('Ошибка ИИ-сервиса, попробуйте ещё раз', 'AI_ERROR');
+      lastError = e;
     }
-
-    workingModel = model;
-    const text = json.choices?.[0]?.message?.content ?? '';
-    return extractJson(text);
   }
   throw lastError || aiError('ИИ временно недоступен', 'AI_UNAVAILABLE');
 };
 
-const generateQuiz = async (params) => {
+// Groq не ответил не по вине запроса (перегружен, молчит) — отвечает платный запасной канал
+const FALLBACK_ON = ['AI_BUSY', 'AI_TIMEOUT', 'AI_UNAVAILABLE'];
+
+// Один запрос к ИИ с ожиданием JSON в ответе. Возвращает распарсенный объект.
+//   tier   — 'premium' просят задачи, где ошибка дорога (сложный тест, развёрнутые ответы, теория).
+//            Сильная модель отвечает, только если тариф платный и месячного бюджета хватает, иначе — Groq.
+//   userId — чей бюджет: тариф и остаток решают, можно ли платный вызов (config/aiBudget.js).
+//            Без userId — только бесплатный Groq.
+//   task   — что за задача, для учёта расходов (AiUsageLog).
+const chatJSON = async ({ user, maxTokens = 3000, temperature = 0.7, effort = 'low', tier = 'standard', task = 'other', userId = null }) => {
+  const req = { user, maxTokens, temperature, effort };
+  const premium = premiumProvider();
+  const fallback = fallbackProvider();
+  let account; // остаток бюджета грузится, только когда дело дошло до платного вызова
+
+  // Ответ получен — провайдер уже взял деньги, поэтому учёт идёт до разбора JSON
+  const answer = ({ json, ms, model, tier: usedTier, provider }) => {
+    const usage = json.usage || {};
+    logAiUsage({
+      userId, task, tier: usedTier, provider, model, ms,
+      inputTokens: usage.prompt_tokens || 0,
+      outputTokens: usage.completion_tokens || 0,
+      costUsd: provider === 'groq' ? 0 : actualCostUsd(model, usage),
+    });
+    return extractJson(json.choices?.[0]?.message?.content ?? '');
+  };
+
+  if (tier === 'premium' && premium.apiKey) {
+    account = await aiAccount(userId);
+    if (canUsePremium(account, estimateCostUsd(premium.model, user, maxTokens))) {
+      try {
+        const out = await callModel({ ...req, ...premium, paid: true });
+        return answer({ ...out, model: premium.model, tier: 'premium', provider: 'openrouter' });
+      } catch (e) {
+        console.warn(`[ai] premium ${premium.model}: ${e.message} — отвечаем стандартным уровнем`);
+      }
+    }
+  }
+
+  try {
+    const out = await callGroq(req);
+    return answer({ ...out, tier: 'standard', provider: 'groq' });
+  } catch (e) {
+    if (!FALLBACK_ON.includes(e.code) || !fallback.apiKey) throw e;
+    if (account === undefined) account = await aiAccount(userId);
+    const reserve = maxTokens + (isReasoningModel(fallback.model) ? REASONING_BUDGET[effort] : 0);
+    if (!canAfford(account, estimateCostUsd(fallback.model, user, reserve))) throw e;
+    const out = await callModel({ ...req, ...fallback, paid: true });
+    return answer({ ...out, model: fallback.model, tier: 'standard', provider: 'openrouter' });
+  }
+};
+
+const generateQuiz = async ({ userId, ...params }) => {
   // Насколько долго модель думает. На low она ошибалась в самом ключе сложных задач (замер 2026-10-18:
   // «доход 120 000 под 7% за 9 мес.» → отмечено 5 600 вместо 6 300) — неверный ключ хуже лёгкого теста.
   // medium + правило «сначала реши» в промпте: в замерах 18/18 ключей верны, ~2 100 токенов, ~4–13 с.
   // high точнее на многошаговых задачах, но ~9 500 токенов на тест — больше всего минутного лимита
   // бесплатного Groq (8 000 TPM на ключ, общий для всех пользователей): на проде был бы сплошной 429.
   // Перейти на high имеет смысл только на платном тарифе провайдера.
-  const parsed = await chatJSON({ user: buildPrompt(params), effort: 'medium' });
+  // Сложный тест — сильной модели: на многошаговых задачах gpt-oss чаще ошибается в самом ключе
+  const tier = params.difficulty === 'hard' ? 'premium' : 'standard';
+  const parsed = await chatJSON({ user: buildPrompt(params), effort: 'medium', tier, task: 'quiz', userId });
   const questions = normalizeQuestions(parsed.questions, params.type);
   if (!questions.length) {
     throw new Error('AI вернул некорректную структуру теста');
@@ -235,7 +303,7 @@ const generateQuiz = async (params) => {
 // Разбить тему на модули и подтемы (от базового к продвинутому) + учебную цель.
 // Ширину выбирает ИИ: узкая тема — один модуль, широкая — несколько.
 // Возвращает { goal, modules: [{ title, steps: ['...'] }] } — в плоский roadmap собирает utils/roadmap.
-const generateRoadmap = async ({ title, subject, language = 'русский' }) => {
+const generateRoadmap = async ({ title, subject, language = 'русский', userId }) => {
   const prompt = `Составь учебный план для самостоятельного изучения темы.
 Тема: "${title}".${subject ? `\nПредмет: ${subject}.` : ''}
 Язык ответа: ${language}.
@@ -247,14 +315,14 @@ const generateRoadmap = async ({ title, subject, language = 'русский' }) 
 Верни СТРОГО валидный JSON без markdown, без текста вокруг, по схеме:
 {"goal":"...","modules":[{"title":"модуль","steps":["подтема 1","подтема 2"]}]}
 Ничего, кроме JSON, не выводи.`;
-  const parsed = await chatJSON({ user: prompt, maxTokens: 2500, temperature: 0.5 });
+  const parsed = await chatJSON({ user: prompt, maxTokens: 2500, temperature: 0.5, task: 'roadmap', userId });
   const modules = Array.isArray(parsed.modules) ? parsed.modules : [];
   if (!modules.length) throw new Error('AI вернул пустой роадмап');
   return { goal: typeof parsed.goal === 'string' ? parsed.goal.trim() : null, modules };
 };
 
 // Сгенерировать флеш-карточки (front/back) по подтеме шага трека для интервального повторения.
-const generateFlashcards = async ({ title, subject, language = 'русский', count = 8 }) => {
+const generateFlashcards = async ({ title, subject, language = 'русский', count = 8, userId }) => {
   const prompt = `Составь набор флеш-карточек для запоминания по подтеме.
 Подтема: "${title}".${subject ? `\nПредмет: ${subject}.` : ''}
 Язык: ${language}.
@@ -263,7 +331,7 @@ const generateFlashcards = async ({ title, subject, language = 'русский',
 Верни СТРОГО валидный JSON без markdown, без текста вокруг, по схеме:
 {"cards":[{"front":"...","back":"..."}]}
 Ничего, кроме JSON, не выводи.`;
-  const parsed = await chatJSON({ user: prompt, maxTokens: 2000, temperature: 0.5 });
+  const parsed = await chatJSON({ user: prompt, maxTokens: 2000, temperature: 0.5, task: 'cards', userId });
   const cards = (Array.isArray(parsed.cards) ? parsed.cards : [])
     .map((c) => ({ front: String(c.front || '').trim(), back: String(c.back || '').trim() }))
     .filter((c) => c.front && c.back);
@@ -271,9 +339,12 @@ const generateFlashcards = async ({ title, subject, language = 'русский',
   return cards;
 };
 
+// Сколько символов ответов ученика считать развёрнутым ответом
+const LONG_ANSWERS_CHARS = 400;
+
 // Оценить открытые ответы ученика. items — [{ question, sampleAnswer, answer }].
 // Возвращает [{ score(0..100), feedback }] в том же порядке.
-const gradeOpenAnswers = async ({ topic, language = 'русский', items }) => {
+const gradeOpenAnswers = async ({ topic, language = 'русский', items, userId }) => {
   const list = (Array.isArray(items) ? items : []).map((it, i) =>
     `#${i + 1}\nВопрос: ${it.question}\nОбразец ответа: ${it.sampleAnswer || '(нет)'}\nОтвет ученика: ${it.answer || '(пусто)'}`
   ).join('\n\n');
@@ -286,7 +357,10 @@ const gradeOpenAnswers = async ({ topic, language = 'русский', items }) =
 ${list}
 
 Ничего, кроме JSON, не выводи.`;
-  const parsed = await chatJSON({ user: prompt, maxTokens: 1500, temperature: 0.2 });
+  // Развёрнутые ответы — сильной модели: от оценки зависят баллы и обладание темой. Короткие проверит и gpt-oss
+  const answered = (Array.isArray(items) ? items : []).reduce((n, it) => n + String(it.answer || '').length, 0);
+  const tier = answered > LONG_ANSWERS_CHARS ? 'premium' : 'standard';
+  const parsed = await chatJSON({ user: prompt, maxTokens: 1500, temperature: 0.2, tier, task: 'grade', userId });
   const results = Array.isArray(parsed.results) ? parsed.results : [];
   // Нормализуем и добиваем до длины items (на случай, если ИИ вернул меньше)
   return items.map((_, i) => {
@@ -299,7 +373,7 @@ ${list}
 };
 
 // Сделать флеш-карточки из произвольного текста (импорт конспекта/материала).
-const generateFlashcardsFromText = async ({ text, language = 'русский', count = 10 }) => {
+const generateFlashcardsFromText = async ({ text, language = 'русский', count = 10, userId }) => {
   const clipped = String(text || '').slice(0, 8000); // ограничиваем объём промпта
   const prompt = `На основе ТЕКСТА ниже сделай флеш-карточки для запоминания.
 Язык карточек: ${language}. Максимум карточек: ${count}.
@@ -313,7 +387,7 @@ ${clipped}
 """
 
 Ничего, кроме JSON.`;
-  const parsed = await chatJSON({ user: prompt, maxTokens: 2500, temperature: 0.3 });
+  const parsed = await chatJSON({ user: prompt, maxTokens: 2500, temperature: 0.3, task: 'cards', userId });
   const cards = (Array.isArray(parsed.cards) ? parsed.cards : [])
     .map((c) => ({ front: String(c.front || '').trim(), back: String(c.back || '').trim() }))
     .filter((c) => c.front && c.back);
@@ -347,9 +421,10 @@ const normalizeTheory = (raw) => {
 };
 
 // Теория к подтеме — всё важное, что нужно знать: понятия, правила, разобранные примеры, ошибки.
+// Сильной модели: пишется один раз, читается всегда — ошибка в ней живёт вечно.
 // Генерируется при первом открытии подтемы и хранится (TrackTheory) — ~2 000 токенов один раз,
 // а не при создании трека: 15–30 подтем сразу не помещаются в минутный лимит провайдера.
-const generateTheory = async ({ title, subject, language = 'русский' }) => {
+const generateTheory = async ({ title, subject, language = 'русский', userId }) => {
   const prompt = `Напиши учебную теорию по подтеме "${title}"${subject ? ` (предмет: ${subject})` : ''}.
 Язык: ${language}. Это главный материал для самостоятельного изучения: дай всё важное по подтеме, а не пересказ в двух строках.
 - summary — о чём подтема и зачем она нужна (2–3 предложения).
@@ -361,7 +436,7 @@ const generateTheory = async ({ title, subject, language = 'русский' }) =
 Формулы и выражения — обычным текстом (x² + 3x = 0, 3/4, √2), без LaTeX и markdown.
 Верни СТРОГО валидный JSON без текста вокруг, по схеме:
 {"summary":"...","sections":[{"title":"...","text":"...","points":["..."]}],"examples":[{"task":"...","solution":"..."}],"mistakes":["..."]}`;
-  const parsed = await chatJSON({ user: prompt, maxTokens: 3500, temperature: 0.4, effort: 'medium' });
+  const parsed = await chatJSON({ user: prompt, maxTokens: 3500, temperature: 0.4, effort: 'medium', tier: 'premium', task: 'theory', userId });
   const theory = normalizeTheory(parsed);
   if (!theory) throw new Error('ИИ вернул пустую теорию, попробуйте ещё раз');
   return theory;
@@ -369,7 +444,7 @@ const generateTheory = async ({ title, subject, language = 'русский' }) =
 
 // Предложить источники (книги + ссылки) для изучения подтемы. Существование проверяется отдельно.
 // avoid — уже показанные (названия/URL), чтобы «подобрать ещё» давало НОВЫЕ.
-const suggestSources = async ({ title, subject, language = 'русский', avoid = [] }) => {
+const suggestSources = async ({ title, subject, language = 'русский', avoid = [], userId }) => {
   const avoidBlock = avoid.length
     ? `\nНЕ предлагай уже показанные (дай ДРУГИЕ):\n${avoid.slice(0, 30).map((a) => `- ${a}`).join('\n')}\n`
     : '';
@@ -382,7 +457,7 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown по 
 {"books":[{"title":"...","author":"..."}],"links":[{"title":"...","url":"https://..."}]}
 Ничего, кроме JSON.`;
   // Чуть выше температура при «ещё» (есть avoid) — для разнообразия.
-  const parsed = await chatJSON({ user: prompt, maxTokens: 1200, temperature: avoid.length ? 0.8 : 0.4 });
+  const parsed = await chatJSON({ user: prompt, maxTokens: 1200, temperature: avoid.length ? 0.8 : 0.4, task: 'sources', userId });
   return {
     books: Array.isArray(parsed.books) ? parsed.books : [],
     links: Array.isArray(parsed.links) ? parsed.links : [],
@@ -394,7 +469,7 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown по 
 // steps — подтемы [{ id, title, moduleTitle? }]. ИИ размечает ответ НОМЕРОМ подтемы (с 1, как в
 // списке промпта); номер вне списка отбрасываем. Возвращает [{ step, books, links }] — формат,
 // который принимает verifySources. perStep — сколько книг и ссылок просить на подтему.
-const suggestSourcesForSteps = async ({ topic, moduleTitle, steps, subject, language = 'русский', perStep = 2 }) => {
+const suggestSourcesForSteps = async ({ topic, moduleTitle, steps, subject, language = 'русский', perStep = 2, userId }) => {
   // Весь трек: подтемы из разных модулей — модуль в строке, иначе «Основные понятия» неоднозначны
   const list = steps.map((s, i) => `${i + 1}. ${!moduleTitle && s.moduleTitle ? `${s.moduleTitle} — ` : ''}${s.title}`).join('\n');
   const scope = moduleTitle ? `модуля "${moduleTitle}" темы "${topic}"` : `темы "${topic}"`;
@@ -408,7 +483,7 @@ ${LINKS_HINT}
 {"items":[{"step":1,"books":[{"title":"...","author":"..."}],"links":[{"title":"...","url":"https://..."}]}]}
 Ничего, кроме JSON.`;
   // ~50 токенов на источник: 30 подтем × 2 источника не должны обрезать JSON на середине
-  const parsed = await chatJSON({ user: prompt, maxTokens: Math.max(3000, steps.length * perStep * 2 * 60), temperature: 0.4 });
+  const parsed = await chatJSON({ user: prompt, maxTokens: Math.max(3000, steps.length * perStep * 2 * 60), temperature: 0.4, task: 'sources', userId });
   return (Array.isArray(parsed.items) ? parsed.items : [])
     .map((it) => ({
       step: steps[Number(it?.step) - 1],
@@ -433,7 +508,7 @@ const LEVEL_HINT = {
 //   level          — beginner|intermediate|advanced
 //   avoid          — слова, которые уже есть у ученика (не повторять их)
 // Возвращает нормализованный массив [{ word, translation, example }].
-const generateVocab = async ({ language, nativeLanguage, topic, count = 20, level = 'beginner', avoid = [] }) => {
+const generateVocab = async ({ language, nativeLanguage, topic, count = 20, level = 'beginner', avoid = [], userId }) => {
   const n = Math.min(100, Math.max(1, Number(count) || 20)); // страхуемся: держим 1..100
   const levelHint = LEVEL_HINT[level] || LEVEL_HINT.beginner;
 
@@ -455,7 +530,7 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown, бе
 
   // maxTokens растёт с числом слов (каждое слово + перевод + пример ≈ 55 токенов).
   // Модель изредка возвращает битый JSON — делаем одну повторную попытку (кроме случая «нет ключа»).
-  const opts = { user: prompt, maxTokens: Math.min(8000, 400 + n * 60), temperature: 0.4 };
+  const opts = { user: prompt, maxTokens: Math.min(8000, 400 + n * 60), temperature: 0.4, task: 'vocab', userId };
   let parsed;
   try {
     parsed = await chatJSON(opts);

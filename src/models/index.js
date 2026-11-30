@@ -24,6 +24,7 @@ const Topic = require('./Topic');
 const TrackCard = require('./TrackCard');
 const TrackSource = require('./TrackSource');
 const TrackTheory = require('./TrackTheory');
+const AiUsageLog = require('./AiUsageLog');
 
 // Group ↔ User (teacher)
 Group.belongsTo(User, { foreignKey: 'teacherId', as: 'teacher' });
@@ -144,6 +145,9 @@ TrackSource.belongsTo(Topic, { foreignKey: 'topicId', as: 'topic' });
 Topic.hasMany(TrackTheory, { foreignKey: 'topicId', as: 'theories', onDelete: 'CASCADE' });
 TrackTheory.belongsTo(Topic, { foreignKey: 'topicId', as: 'topic' });
 
+// AiUsageLog ↔ User (учёт расходов ИИ; удалили пользователя — строка остаётся без привязки)
+AiUsageLog.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
 module.exports = {
   User,
   Group,
@@ -171,4 +175,5 @@ module.exports = {
   TrackTheory,
   Invoice,
   PushSubscription,
+  AiUsageLog,
 };

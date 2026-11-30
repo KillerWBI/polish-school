@@ -1,5 +1,7 @@
-const { User } = require('../models');
+const { Op } = require('sequelize');
+const { User, AiUsageLog } = require('../models');
 const { limitsFor, UNLIMITED } = require('../config/planLimits');
+const { monthlyAiBudget, planPrice } = require('../config/aiBudget');
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -39,4 +41,28 @@ const aiUsage = async (userId, role) => {
   return { used, limit, remaining: Math.max(0, limit - used) };
 };
 
-module.exports = { consumeAi, enforceAi, aiUsage };
+// Начало текущего календарного месяца (UTC) — с него считается расход платного ИИ
+const monthStart = () => {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+};
+
+// Платный ИИ пользователя в этом месяце: { plan, paid, budget, spent } в $.
+// null — платить некому (вызов без пользователя): тогда только бесплатный Groq.
+const aiAccount = async (userId) => {
+  if (!userId) return null;
+  const user = await User.findByPk(userId, { attributes: ['role', 'plan'] });
+  if (!user) return null;
+  const plan = planOfUser(user);
+  const spent = Number(await AiUsageLog.sum('costUsd', {
+    where: { userId, createdAt: { [Op.gte]: monthStart() } },
+  })) || 0;
+  return { plan, paid: plan === UNLIMITED || planPrice(plan) > 0, budget: monthlyAiBudget(plan), spent };
+};
+
+// Записать вызов ИИ. Без await у вызывающего: учёт не должен замедлять ответ или ронять запрос.
+const logAiUsage = (row) => {
+  AiUsageLog.create(row).catch((e) => console.warn('[ai] учёт расхода не записан:', e.message));
+};
+
+module.exports = { consumeAi, enforceAi, aiUsage, aiAccount, logAiUsage, monthStart };

@@ -8,6 +8,7 @@ const support = require('../controllers/support.controller');
 
 // Все маршруты — только для администраторов
 router.get('/stats',                    auth, isAdmin, ctrl.getStats);
+router.get('/ai-usage',                 auth, isAdmin, ctrl.getAiUsage);
 router.get('/teachers',                 auth, isAdmin, ctrl.getTeachers);
 router.get('/users',                    auth, isAdmin, ctrl.getUsers);
 router.patch('/users/:id/deactivate',   auth, isAdmin, ctrl.deactivateUser);

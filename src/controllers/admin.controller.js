@@ -1,5 +1,9 @@
 const { User, Student, Group, Lesson, IndividualLesson, PaymentRecord } = require('../models');
 const { Op } = require('sequelize');
+const sequelize = require('../config/database');
+const { UNLIMITED } = require('../config/planLimits');
+const { monthlyAiBudget, planPrice, planNet, AI_SHARE } = require('../config/aiBudget');
+const { monthStart } = require('../utils/aiLimit');
 
 // GET /admin/stats — сводка по платформе
 const getStats = async (req, res) => {
@@ -149,4 +153,58 @@ const setUserPlan = async (req, res) => {
   }
 };
 
-module.exports = { getStats, getTeachers, getUsers, deactivateUser, activateUser, setUserPlan, setUserRole };
+// GET /admin/ai-usage — расход ИИ за текущий месяц против выручки подписок: окупаются ли тарифы.
+// Выручка — только по активным подпискам Paddle: тариф, выданный вручную из админки, денег не приносит.
+const PLANS = ['free', 'basic', 'pro', 'school'];
+const getAiUsage = async (req, res) => {
+  try {
+    const since = monthStart();
+    const [rows, paying] = await Promise.all([
+      sequelize.query(
+        `SELECT l."userId", u.name, u.email, u.role, u.plan,
+                SUM(l."costUsd")::float AS spent,
+                COUNT(*)::int AS calls,
+                COUNT(*) FILTER (WHERE l.tier = 'premium')::int AS "premiumCalls",
+                COUNT(*) FILTER (WHERE l.tier = 'standard' AND l.provider = 'openrouter')::int AS "fallbackCalls"
+           FROM "AiUsageLogs" l LEFT JOIN "Users" u ON u.id = l."userId"
+          WHERE l."createdAt" >= :since
+          GROUP BY l."userId", u.id
+          ORDER BY spent DESC, calls DESC`,
+        { replacements: { since }, type: sequelize.QueryTypes.SELECT },
+      ),
+      User.count({ where: { subscriptionStatus: 'active' }, group: ['plan'] }),
+    ]);
+
+    const payingOf = (plan) => paying.find((p) => p.plan === plan)?.count || 0;
+    const plans = PLANS.map((plan) => {
+      const users = rows.filter((r) => r.plan === plan && r.role !== 'admin');
+      const revenueNet = payingOf(plan) * planNet(plan);
+      const spent = users.reduce((n, r) => n + r.spent, 0);
+      return { plan, price: planPrice(plan), budget: monthlyAiBudget(plan), paying: payingOf(plan), revenueNet, spent, margin: revenueNet - spent };
+    });
+    const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
+    const revenueNet = plans.reduce((n, p) => n + p.revenueNet, 0);
+
+    res.json({
+      data: {
+        since,
+        aiShare: AI_SHARE,
+        plans,
+        totals: {
+          spent: sum('spent'), calls: sum('calls'), premiumCalls: sum('premiumCalls'), fallbackCalls: sum('fallbackCalls'),
+          revenueNet, margin: revenueNet - sum('spent'),
+        },
+        // Infinity в JSON не передаётся — бюджет админа отдаём как null («без потолка»)
+        top: rows.slice(0, 20).map((r) => {
+          const budget = monthlyAiBudget(r.role === 'admin' ? UNLIMITED : r.plan);
+          return { ...r, budget: Number.isFinite(budget) ? budget : null };
+        }),
+      },
+    });
+  } catch (e) {
+    console.error('admin.getAiUsage:', e);
+    res.status(500).json({ error: 'Ошибка получения расходов ИИ' });
+  }
+};
+
+module.exports = { getAiUsage, getStats, getTeachers, getUsers, deactivateUser, activateUser, setUserPlan, setUserRole };

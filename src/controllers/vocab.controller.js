@@ -172,7 +172,7 @@ const generate = async (req, res) => {
     });
     const avoid = existing.map((v) => v.word);
 
-    const words = await generateVocab({ language, nativeLanguage, topic, count, level, avoid });
+    const words = await generateVocab({ language, nativeLanguage, topic, count, level, avoid, userId: req.user.id });
     const r = await insertWords(req.user.id, planOf(req, me), words, language, nativeLanguage);
 
     res.status(201).json({ data: r.created, meta: { generated: words.length, added: r.added, skipped: r.skipped } });

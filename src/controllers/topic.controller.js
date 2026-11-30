@@ -99,7 +99,7 @@ const create = async (req, res) => {
     let goal = null;
     let roadmap = [];
     try {
-      const rm = await generateRoadmap({ title, subject, language: aiLanguage(language) });
+      const rm = await generateRoadmap({ title, subject, language: aiLanguage(language), userId: req.user.id });
       goal = rm.goal;
       roadmap = buildRoadmap(rm.modules);
     } catch (e) {
@@ -136,7 +136,7 @@ const seedSources = async (topic, userId) => {
     // Кандидатов с запасом (2 книги + 2 ссылки): с одним источник получала ~половина подтем,
     // с двумя — 14–15 из 15 (замер 2026-10-14), сохраняем первый прошедший проверку
     const suggested = await suggestSourcesForSteps({
-      topic: topic.title, steps, subject: topic.subject, language: aiLanguage(topic.language), perStep: 2,
+      topic: topic.title, steps, subject: topic.subject, language: aiLanguage(topic.language), perStep: 2, userId,
     });
     const checked = await Promise.all(suggested.map((it) => verifySources(it)));
     const done = new Set();
@@ -225,6 +225,7 @@ const next = async (req, res) => {
       type,
       language: aiLanguage(topic.language),
       avoid: avoid.slice(0, 15),
+      userId: req.user.id,
     });
 
     res.json({ data: { topic: quizTopic, stepId, type, difficulty, questions } });
@@ -294,7 +295,7 @@ const gradeOpen = async (req, res) => {
     }));
 
     // ИИ-оценка каждого ответа (0..100 + фидбек)
-    const results = await gradeOpenAnswers({ topic: quizTopic, language: aiLanguage(topic.language), items });
+    const results = await gradeOpenAnswers({ topic: quizTopic, language: aiLanguage(topic.language), items, userId: req.user.id });
     const total = qs.length;
     const avg = results.reduce((s, r) => s + r.score, 0) / total; // 0..100
     const score = Math.round((avg / 100) * total); // для отображения X/total
@@ -353,7 +354,7 @@ const theoryCreate = async (req, res) => {
 
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ
 
-    const content = await generateTheory({ title: stepTitleForAi(topic.title, step), subject: topic.subject, language: aiLanguage(topic.language) });
+    const content = await generateTheory({ title: stepTitleForAi(topic.title, step), subject: topic.subject, language: aiLanguage(topic.language), userId: req.user.id });
     try {
       await TrackTheory.create({ ...where, userId: req.user.id, content });
       res.status(201).json({ data: content });
@@ -406,7 +407,7 @@ const sources = async (req, res) => {
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ
 
     const title = stepTitleForAi(topic.title, step);
-    const suggested = await suggestSources({ title, subject: topic.subject, language: aiLanguage(topic.language), avoid });
+    const suggested = await suggestSources({ title, subject: topic.subject, language: aiLanguage(topic.language), avoid, userId: req.user.id });
     const checked = await verifySources(suggested, { loose: !!loose });
 
     const toSave = newSourceRows(checked, existing, { userId: req.user.id, topicId: topic.id, stepId });
@@ -459,6 +460,7 @@ const moduleSources = async (req, res) => {
     const [suggested, existing] = await Promise.all([
       suggestSourcesForSteps({
         topic: topic.title, moduleTitle: steps[0].moduleTitle, steps, subject: topic.subject, language: aiLanguage(topic.language),
+        userId: req.user.id,
       }),
       TrackSource.findAll({ where: { userId: req.user.id, topicId: topic.id, stepId: steps.map((s) => s.id) } }),
     ]);

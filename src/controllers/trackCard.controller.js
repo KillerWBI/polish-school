@@ -32,6 +32,7 @@ const generate = async (req, res) => {
       subject: topic.subject,
       language: aiLanguage(topic.language),
       count: n,
+      userId: req.user.id,
     });
 
     const created = await TrackCard.bulkCreate(
@@ -70,7 +71,7 @@ const fromText = async (req, res) => {
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ
 
     const n = Math.min(20, Math.max(4, parseInt(count) || 10));
-    const cards = await generateFlashcardsFromText({ text, language: aiLanguage(topic.language), count: n });
+    const cards = await generateFlashcardsFromText({ text, language: aiLanguage(topic.language), count: n, userId: req.user.id });
 
     const created = await TrackCard.bulkCreate(
       cards.map((c) => ({ userId: req.user.id, topicId: topic.id, stepId, front: c.front, back: c.back, nextReviewAt: new Date() }))

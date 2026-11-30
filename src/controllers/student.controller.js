@@ -432,6 +432,7 @@ const generateTargetedQuiz = async (req, res) => {
       difficulty: 'medium',
       type: 'mixed', // варианты-ловушки + «впишите ответ»: проверяет знание, а не угадывание
       language,
+      userId: teacherId,
     });
 
     const label = `Слабые места: ${subtitles.slice(0, 6).join('; ')}`;

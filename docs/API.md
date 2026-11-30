@@ -735,6 +735,7 @@ GET /users/@ivan_petrov/profile
 | Method | Path | Auth | Role | Описание |
 |--------|------|------|------|----------|
 | GET | `/admin/stats` | ✅ | admin | KPI платформы (учителя/студенты/группы/уроки/выручка) |
+| GET | `/admin/ai-usage` | ✅ | admin | Расход ИИ за календарный месяц против чистой выручки подписок (по тарифам + топ-20 пользователей) |
 | GET | `/admin/teachers` | ✅ | admin | Список учителей с тарифом и статусом |
 | GET | `/admin/users` | ✅ | admin | Все пользователи; фильтр `?role=&active=` |
 | PATCH | `/admin/users/:id/deactivate` | ✅ | admin | Деактивировать пользователя (нельзя другого admin) |
@@ -747,6 +748,16 @@ GET /users/@ivan_petrov/profile
 ```json
 // GET /admin/stats → Response 200
 { "data": { "teachers": 12, "students": 145, "groups": 38, "lessons": 870, "revenue": 145000 } }
+
+// GET /admin/ai-usage → Response 200 (суммы в $; выручка — только активные подписки Paddle)
+{ "data": {
+  "since": "2026-11-01T00:00:00.000Z", "aiShare": 0.3,
+  "plans": [{ "plan": "pro", "price": 3.99, "budget": 0.987, "paying": 1, "revenueNet": 3.29, "spent": 0.02, "margin": 3.27 }],
+  "totals": { "spent": 0.02, "calls": 40, "premiumCalls": 1, "fallbackCalls": 2, "revenueNet": 3.29, "margin": 3.27 },
+  "top": [{ "userId": "…", "name": "…", "email": "…", "role": "student", "plan": "pro",
+            "spent": 0.02, "calls": 12, "premiumCalls": 1, "fallbackCalls": 0, "budget": 0.987 }]
+} }
+// budget: null — без потолка (админ); userId: null — пользователь удалён
 
 // PATCH /admin/users/:id/role — Body
 { "role": "admin" }
