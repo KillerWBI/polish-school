@@ -871,9 +871,12 @@ GET /users/@ivan_petrov/profile
 | Method | Path | Auth | Role | Описание |
 |--------|------|------|------|----------|
 | GET | `/topics` | ✅ | student | Мои треки (с `masteryPercent`, `roadmap`, `attempts`) |
-| GET | `/topics/:id` | ✅ | student | Трек + роадмап + история попыток |
+| GET | `/topics/:id` | ✅ | student | Трек + роадмап + история попыток. Для цели (`kind:'goal'`) — `{topic, themes, progress: {mastery, themesDone, totalSteps, current}}` |
 | POST | `/topics` | ✅ | student | Создать трек (AI генерит `goal` + модули с подтемами по ширине темы: 1 модуль × 4–6 для узкой, 2–6 × 3–6 для широкой, потолок 30 подтем → плоский `roadmap`; фолбэк = 1 шаг). **Сразу подбирает каждой подтеме по 1 проверенному источнику** — один вызов ИИ на весь трек, отдельно лимит ИИ не списывается; создание ~13 с |
 | DELETE | `/topics/:id` | ✅ | student | Удалить трек (попытки каскадом) |
+| POST | `/topics/goals/outline` | ✅ | student | **Глобальная цель**: Body `{title, subject?, level: school\|university\|practitioner}` → ИИ (premium, 1 запрос) даёт до 10 тем × до 10 подтем + `assessment` (уровень знаний/навыка, `canDo`, `practice`, `notCovered`, `milestones` 25/50/75/100). Ничего не сохраняет; в ответе `maxThemes` по тарифу |
+| POST | `/topics/goals` | ✅ | student | Создать цель из выбранных тем (без ИИ): трек `kind:'goal'` + треки-темы (`parentId`, `pendingExpand:true`, черновой roadmap из подтем). Цель = 1 трек в лимите `tracks`, темы — в лимите `goalThemes` (4/6/10/10) |
+| POST | `/topics/:id/expand` | ✅ | student | Подробный план темы цели (1 запрос ИИ, до 40 подтем). Повторно / после начала практики — план не трогается |
 | POST | `/topics/:id/next` | ✅ | student | Сгенерировать практику по шагу (Body `{stepId, type?}` — `single` тест / `open` открытый ответ); сложность по mastery, анти-повтор |
 | POST | `/topics/:id/attempt` | ✅ | student | Записать результат теста (Body `{stepId,questions,answers,score,total,difficulty}`) → EMA |
 | POST | `/topics/:id/grade-open` | ✅ | student | ИИ-оценка открытых ответов (Body `{stepId,questions,answers,difficulty}`) → `{results:[{score,feedback}],avg,score,total,topic}`; сохраняет попытку `type=open`, EMA |

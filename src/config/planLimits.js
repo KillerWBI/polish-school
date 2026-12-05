@@ -9,16 +9,18 @@ const LIMITS = {
     school: { groups: 200, students: 3000, courses: 500, aiPerDay: 1000 },
   },
   student: {
-    free:   { tracks: 3,   vocab: 100,   notes: 30,   aiPerDay: 20  },
-    basic:  { tracks: 8,   vocab: 300,   notes: 100,  aiPerDay: 40  },
-    pro:    { tracks: 20,  vocab: 1000,  notes: 500,  aiPerDay: 100 },
-    school: { tracks: 200, vocab: 10000, notes: 5000, aiPerDay: 500 },
+    free:   { tracks: 3,   vocab: 100,   notes: 30,   aiPerDay: 20,  goalThemes: 4  },
+    basic:  { tracks: 8,   vocab: 300,   notes: 100,  aiPerDay: 40,  goalThemes: 6  },
+    pro:    { tracks: 20,  vocab: 1000,  notes: 500,  aiPerDay: 100, goalThemes: 10 },
+    school: { tracks: 200, vocab: 10000, notes: 5000, aiPerDay: 500, goalThemes: 10 },
   },
 };
 
+// goalThemes — сколько тем (треков) может быть в одной глобальной цели. Цель считается за 1 трек,
+// её темы в лимит tracks не входят — иначе «Механика» на бесплатном тарифе не помещалась бы вовсе.
 const LABEL = {
   groups: 'групп', students: 'учеников', courses: 'индивидуальных курсов',
-  tracks: 'учебных треков', vocab: 'слов в словаре', notes: 'заметок',
+  tracks: 'учебных треков', goalThemes: 'тем в цели', vocab: 'слов в словаре', notes: 'заметок',
 };
 
 // Тариф «без лимитов» — только у админа (тестирует платформу). В БД его нет: подставляется в коде.

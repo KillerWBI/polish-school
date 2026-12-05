@@ -6,6 +6,37 @@ const createTopic = z.object({
   subject: z.string().trim().max(100).nullable().optional(),
 });
 
+// POST /topics/goals/outline — набросок глобальной цели
+const GOAL_LEVELS = ['school', 'university', 'practitioner'];
+const goalOutline = z.object({
+  title:   z.string().trim().min(2, 'Опишите цель').max(200),
+  subject: z.string().trim().max(100).nullable().optional(),
+  level:   z.enum(GOAL_LEVELS).default('university'),
+});
+
+// POST /topics/goals — цель из выбранных тем наброска (то, что вернул outline, после правок ученика)
+const shortList = (n, max) => z.array(z.string().trim().min(1).max(max)).max(n).default([]);
+const goalCreate = z.object({
+  title:   z.string().trim().min(2).max(200),
+  subject: z.string().trim().max(100).nullable().optional(),
+  level:   z.enum(GOAL_LEVELS).default('university'),
+  goal:    z.string().trim().max(400).nullable().optional(),
+  themes:  z.array(z.object({
+    title:     z.string().trim().min(1, 'Пустое название темы').max(150),
+    summary:   z.string().trim().max(400).optional().default(''),
+    subtopics: shortList(10, 150),
+  })).min(1, 'Выберите хотя бы одну тему').max(10, 'Не больше 10 тем'),
+  assessment: z.object({
+    summary:    z.string().max(600).default(''),
+    knowledge:  z.string().max(400).default(''),
+    skill:      z.string().max(400).default(''),
+    canDo:      shortList(10, 200),
+    practice:   z.array(z.object({ title: z.string().max(150), description: z.string().max(400).default('') })).max(8).default([]),
+    notCovered: shortList(8, 200),
+    milestones: z.array(z.object({ at: z.number().min(0).max(100), label: z.string().max(300) })).max(5).default([]),
+  }).default({}),
+});
+
 // POST /topics/:id/attempt — записать результат практики шага
 const submitAttempt = z.object({
   stepId:    z.string().min(1, 'Не указан шаг'),
@@ -63,4 +94,4 @@ const shareTopic = z.object({
   shared: z.boolean(),
 });
 
-module.exports = { createTopic, submitAttempt, generateCards, reviewCard, gradeOpen, theoryReq, sourcesReq, moduleSourcesReq, cardsFromText, shareTopic };
+module.exports = { goalOutline, goalCreate, createTopic, submitAttempt, generateCards, reviewCard, gradeOpen, theoryReq, sourcesReq, moduleSourcesReq, cardsFromText, shareTopic };

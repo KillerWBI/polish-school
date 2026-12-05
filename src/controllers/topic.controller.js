@@ -7,6 +7,7 @@ const { overLimit, planOf } = require('../config/planLimits');
 const { enforceAi } = require('../utils/aiLimit');
 const { scoreQuiz } = require('../utils/quizScore');
 const { langCodeOf, aiLanguage } = require('../utils/aiLanguage');
+const { goalDetails, destroyGoal, refreshGoalMastery } = require('./goal.controller');
 
 // Вес сложности: на лёгких тестах потолок обладания ниже, 100% — только на сложных.
 const DIFFICULTY_WEIGHT = { easy: 0.6, medium: 0.8, hard: 1.0 };
@@ -48,6 +49,8 @@ const applyStepResult = async (topic, stepId, ratio, difficulty) => {
     attempts: topic.attempts + 1,
     lastPracticedAt: new Date(),
   });
+  // Тема глобальной цели — обладание целью = среднее по её темам
+  if (topic.parentId) await refreshGoalMastery(topic.parentId).catch((e) => console.warn('refreshGoalMastery:', e.message));
   return step;
 };
 
@@ -70,6 +73,8 @@ const getOne = async (req, res) => {
   try {
     const topic = await Topic.findOne({ where: { id: req.params.id, userId: req.user.id } });
     if (!topic) return res.status(404).json({ error: 'Тема не найдена' });
+    // Цель: вместо попыток — её темы и текущий уровень
+    if (topic.kind === 'goal') return res.json({ data: { topic, ...(await goalDetails(topic)) } });
 
     const attempts = await Quiz.findAll({
       where: { topicId: topic.id },
@@ -92,7 +97,8 @@ const create = async (req, res) => {
 
     // Лимит числа треков + дневной лимит ИИ
     const me = await User.findByPk(req.user.id, { attributes: ['plan'] });
-    const tracks = await Topic.count({ where: { userId: req.user.id } });
+    // Темы глобальных целей в лимит треков не входят — цель целиком считается за один трек
+    const tracks = await Topic.count({ where: { userId: req.user.id, parentId: null } });
     if (overLimit(res, 'student', planOf(req, me), 'tracks', tracks)) return;
     if (await enforceAi(res, req.user.id, 'student')) return;
 
@@ -171,6 +177,10 @@ const remove = async (req, res) => {
   try {
     const topic = await Topic.findOne({ where: { id: req.params.id, userId: req.user.id } });
     if (!topic) return res.status(404).json({ error: 'Тема не найдена' });
+    if (topic.kind === 'goal') {
+      await destroyGoal(topic);
+      return res.json({ data: { id: topic.id } });
+    }
     // ⚠️ На проде FK Quizzes.topicId — SET NULL, а не CASCADE (колонка появилась раньше миграции,
     // и миграция её пропустила). Без явного удаления практики трека теряли привязку
     // и всплывали в «Моих тестах» как обычные тесты.
@@ -178,6 +188,7 @@ const remove = async (req, res) => {
       await Quiz.destroy({ where: { topicId: topic.id }, transaction });
       await topic.destroy({ transaction });
     });
+    if (topic.parentId) await refreshGoalMastery(topic.parentId).catch(() => {});
     res.json({ data: { id: topic.id } });
   } catch (err) {
     console.error(err);
