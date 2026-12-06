@@ -205,7 +205,7 @@ const me = async (req, res) => {
         'id', 'name', 'username', 'email', 'role', 'plan', 'currency', 'emailVerified',
         'avatar', 'coverImage', 'bio',
         'socialTelegram', 'socialWhatsApp', 'socialLinkedIn', 'socialInstagram', 'phone',
-        'languages', 'paymentDetails',
+        'languages', 'paymentDetails', 'contentLanguage',
       ],
     });
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });

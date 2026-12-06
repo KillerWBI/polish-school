@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { AI_LANG_NAMES } = require('../utils/aiLanguage');
 
 // PUT /users/:id — обновление имени (только name)
 const updateUser = z.object({
@@ -27,6 +28,8 @@ const updateProfile = z.object({
   // держим здесь, а не в ENUM базы: правится деплоем кода, без миграции.
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'currency: код ISO-4217, например PLN').optional(),
   paymentDetails: z.record(z.any()).nullable().optional(),
+  // Язык материалов и ответов ИИ; null — как язык интерфейса
+  contentLanguage: z.enum(Object.keys(AI_LANG_NAMES)).nullable().optional(),
 });
 
 module.exports = { updateUser, updateProfile };

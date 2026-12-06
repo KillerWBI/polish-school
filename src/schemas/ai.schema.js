@@ -6,7 +6,8 @@ const quizSchema = z.object({
   count:      z.coerce.number().int().min(1).max(20).default(5),
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
   type:       z.enum(['single', 'multiple', 'truefalse', 'open', 'mixed']).default('single'),
-  language:   z.string().trim().min(1).max(40).default('русский'),
+  // Не задан — язык материалов пользователя (ai.controller)
+  language:   z.string().trim().min(1).max(40).optional(),
 });
 
 module.exports = { quizSchema };

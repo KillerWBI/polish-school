@@ -194,7 +194,9 @@ const callModel = async ({ baseUrl, apiKey, model, paid = false, user, maxTokens
         ...(reasoning ? (paid ? { reasoning: { effort } } : { reasoning_effort: effort }) : {}),
         ...(paid ? { usage: { include: true } } : {}),
         messages: [
-          { role: 'system', content: 'Ты — помощник преподавателя. Отвечай только валидным JSON.' },
+          // Задания написаны по-русски — без этого правила модель местами сбивалась на русский
+          // (пояснения, названия подтем), хотя язык ответа в задании другой.
+          { role: 'system', content: 'Ты — помощник преподавателя. Отвечай только валидным JSON. Весь текст для пользователя пиши строго на языке, который указан в задании, даже если само задание написано по-русски.' },
           { role: 'user', content: user },
         ],
       }),

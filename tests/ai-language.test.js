@@ -23,3 +23,15 @@ describe('Язык, на котором пишет ИИ', () => {
     expect(aiLanguage(null)).toBe('русский');
   });
 });
+
+describe('Язык материалов из настроек пользователя', () => {
+  const withUser = (contentLanguage, lang) => ({ ...req(lang), user: { contentLanguage } });
+
+  test('важнее языка интерфейса', () => {
+    expect(langCodeOf(withUser('de', 'pl'))).toBe('de');
+  });
+
+  test('не задан — язык интерфейса', () => {
+    expect(langCodeOf(withUser(null, 'pl'))).toBe('pl');
+  });
+});
