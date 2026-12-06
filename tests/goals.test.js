@@ -57,6 +57,15 @@ describe('Глобальная цель', () => {
     expect(await Topic.count()).toBe(0);
   });
 
+  test('админ (безлимит): maxThemes — число, а не null', async () => {
+    const u = await createStudentUser();
+    await u.update({ role: 'admin' });
+    vi.spyOn(ai, 'generateGoalOutline').mockResolvedValue({ goal: 'g', themes: [theme(1)], assessment: {} });
+    const res = await api().post('/api/v1/topics/goals/outline').set('Authorization', `Bearer ${token(u)}`)
+      .set('X-Act-As', 'student').send({ title: 'Механика' });
+    expect(res.body.data.maxThemes).toBe(ai.GOAL_MAX_THEMES);
+  });
+
   test('создание: цель + темы, в лимит треков идёт только цель', async () => {
     const u = await createStudentUser();
     const res = await post(u, '/api/v1/topics/goals', body(4));
