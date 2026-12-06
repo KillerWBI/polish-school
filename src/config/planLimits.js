@@ -9,18 +9,22 @@ const LIMITS = {
     school: { groups: 200, students: 3000, courses: 500, aiPerDay: 1000 },
   },
   student: {
-    free:   { tracks: 3,   vocab: 100,   notes: 30,   aiPerDay: 20,  goalThemes: 4  },
-    basic:  { tracks: 8,   vocab: 300,   notes: 100,  aiPerDay: 40,  goalThemes: 6  },
-    pro:    { tracks: 20,  vocab: 1000,  notes: 500,  aiPerDay: 100, goalThemes: 10 },
-    school: { tracks: 200, vocab: 10000, notes: 5000, aiPerDay: 500, goalThemes: 10 },
+    free:   { tracks: 3,   vocab: 100,   notes: 30,   aiPerDay: 20,  goalThemes: 4,  goalsPerMonth: 1  },
+    basic:  { tracks: 8,   vocab: 300,   notes: 100,  aiPerDay: 40,  goalThemes: 6,  goalsPerMonth: 3  },
+    pro:    { tracks: 20,  vocab: 1000,  notes: 500,  aiPerDay: 100, goalThemes: 10, goalsPerMonth: 6  },
+    school: { tracks: 200, vocab: 10000, notes: 5000, aiPerDay: 500, goalThemes: 10, goalsPerMonth: 15 },
   },
 };
 
 // goalThemes — сколько тем (треков) может быть в одной глобальной цели. Цель считается за 1 трек,
 // её темы в лимит tracks не входят — иначе «Механика» на бесплатном тарифе не помещалась бы вовсе.
+// goalsPerMonth — наброски целей за календарный месяц. Набросок делает сильная модель (Sonnet, ~$0.05–0.07),
+// подробные планы тем — бесплатный Groq. Цели забирают ~40 % месячного бюджета ИИ (config/aiBudget.js):
+//   basic 3 × $0.06 ≈ $0.18 из $0.42 · pro 6 ≈ $0.36 из $0.99 · school 15 ≈ $0.90 из $2.13.
+// Free — 1 в месяц, только на Groq (сильная модель бесплатному тарифу не положена).
 const LABEL = {
   groups: 'групп', students: 'учеников', courses: 'индивидуальных курсов',
-  tracks: 'учебных треков', goalThemes: 'тем в цели', vocab: 'слов в словаре', notes: 'заметок',
+  tracks: 'учебных треков', goalThemes: 'тем в цели', goalsPerMonth: 'целей в месяц', vocab: 'слов в словаре', notes: 'заметок',
 };
 
 // Тариф «без лимитов» — только у админа (тестирует платформу). В БД его нет: подставляется в коде.

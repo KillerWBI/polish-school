@@ -150,11 +150,23 @@ const normalizeQuestion = (q, type) => {
 };
 
 // Достаём JSON даже если модель обернула его в ```json ... ``` или добавила текст.
+// Берём ПЕРВЫЙ целый объект по балансу скобок (с учётом строк): «от первой { до последней }» ломалось,
+// когда после JSON шёл текст с фигурными скобками — платный ответ сильной модели выбрасывался.
 const extractJson = (text) => {
   const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end === -1) throw new Error('AI вернул неразборчивый ответ');
-  return JSON.parse(text.slice(start, end + 1));
+  if (start === -1) throw new Error('AI вернул неразборчивый ответ');
+  let depth = 0; let inStr = false; let esc = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return JSON.parse(text.slice(start, i + 1));
+  }
+  throw new Error('AI вернул обрезанный ответ'); // не закрылся — упёрлись в max_tokens
 };
 
 // Ошибка ИИ с машинным кодом: фронт показывает её на языке интерфейса (common.json → errors.*),
@@ -384,7 +396,8 @@ const generateGoalOutline = async ({ title, subject, level = 'university', langu
 Желаемый уровень: ${LEVEL_NAME[level] || LEVEL_NAME.university}.
 Язык ответа: ${language}.
 - themes — 4–${GOAL_MAX_THEMES} тем в порядке изучения (каждая станет отдельным треком). Сколько нужно по объёму цели, не больше.
-  У темы: title, summary (1 предложение — что в ней), subtopics — 4–${GOAL_MAX_SUBTOPICS} подтем от базовых к продвинутым.
+  Широкая цель (наука, язык, профессия) — 8–10 тем; узкая — меньше.
+  У темы: title, summary (до 15 слов), subtopics — 6–${GOAL_MAX_SUBTOPICS} подтем от базовых к продвинутым, каждая до 6 слов.
   Темы не повторяют друг друга; без «Введение», «Повторение», «Итоги».
 - assessment — честная оценка того, что даст прохождение ВСЕХ тем:
   summary — уровень одним-двумя предложениями с ориентиром (например «как после 1-го курса технического вуза»);
@@ -397,7 +410,9 @@ const generateGoalOutline = async ({ title, subject, level = 'university', langu
 {"goal":"цель одним предложением","themes":[{"title":"...","summary":"...","subtopics":["..."]}],"assessment":{"summary":"...","knowledge":"...","skill":"...","canDo":["..."],"practice":[{"title":"...","description":"..."}],"notCovered":["..."],"milestones":[{"at":25,"label":"..."}]}}
 Ничего, кроме JSON.`;
   // Структура всей цели — ошибка дорогая (на ней строятся до 10 треков): сильной модели, если тариф позволяет
-  const parsed = await chatJSON({ user: prompt, maxTokens: 6000, temperature: 0.4, effort: 'medium', tier: 'premium', task: 'goal', userId });
+  // 9000: полная цель (10×10 + оценка) на польском/русском — ~5–7 тыс. токенов; на 6000 ответ обрезался
+  // (замер 2026-12-06: 6000/6000, JSON не разобрался, $0.06 впустую). Цена ~$0.04–0.07 за набросок.
+  const parsed = await chatJSON({ user: prompt, maxTokens: 9000, temperature: 0.4, tier: 'premium', task: 'goal', userId });
   const outline = normalizeGoalOutline(parsed);
   if (outline.themes.length < 2) throw new Error('ИИ не смог разбить цель на темы, попробуйте сформулировать иначе');
   return outline;
@@ -634,4 +649,4 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown, бе
   return words;
 };
 
-module.exports = { generateGoalOutline, normalizeGoalOutline, GOAL_MAX_THEMES, GOAL_MAX_SUBTOPICS, GOAL_MAX_STEPS, generateQuiz, normalizeQuestions, generateRoadmap, generateTheory, normalizeTheory, generateFlashcards, generateFlashcardsFromText, gradeOpenAnswers, suggestSources, suggestSourcesForSteps, generateVocab };
+module.exports = { extractJson, generateGoalOutline, normalizeGoalOutline, GOAL_MAX_THEMES, GOAL_MAX_SUBTOPICS, GOAL_MAX_STEPS, generateQuiz, normalizeQuestions, generateRoadmap, generateTheory, normalizeTheory, generateFlashcards, generateFlashcardsFromText, gradeOpenAnswers, suggestSources, suggestSourcesForSteps, generateVocab };

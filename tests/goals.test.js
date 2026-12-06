@@ -1,6 +1,6 @@
 const { api, token, resetDb, createStudentUser } = require('./helpers');
 const ai = require('../src/services/aiQuiz');
-const { Topic, Quiz } = require('../src/models');
+const { Topic, Quiz, AiUsageLog } = require('../src/models');
 const { currentMilestone, draftRoadmap } = require('../src/controllers/goal.controller');
 const { buildRoadmap } = require('../src/utils/roadmap');
 const { LIMITS } = require('../src/config/planLimits');
@@ -33,6 +33,11 @@ describe('Разбор наброска цели от ИИ', () => {
     expect(out.assessment.practice).toEqual([{ title: 'P', description: '' }]);
   });
 
+  test('JSON из ответа: первый целый объект, текст со скобками после него не мешает', () => {
+    expect(ai.extractJson('```json\n{"a":"}{","b":{"c":1}}\n```\nПояснение: {x}')).toEqual({ a: '}{', b: { c: 1 } });
+    expect(() => ai.extractJson('{"a":[1,2')).toThrow(/обрезанный/);
+  });
+
   test('уровень цели — последняя пройденная отметка', () => {
     const a = { milestones: [{ at: 25, label: 'a' }, { at: 50, label: 'b' }] };
     expect(currentMilestone(a, 10)).toBeNull();
@@ -55,6 +60,15 @@ describe('Глобальная цель', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.maxThemes).toBe(LIMITS.student.free.goalThemes);
     expect(await Topic.count()).toBe(0);
+  });
+
+  test('наброски целей за месяц ограничены тарифом (free — 1)', async () => {
+    const u = await createStudentUser();
+    vi.spyOn(ai, 'generateGoalOutline').mockResolvedValue({ goal: 'g', themes: [theme(1)], assessment: {} });
+    await AiUsageLog.create({ userId: u.id, task: 'goal', tier: 'standard', provider: 'groq', model: 'x', ms: 1, inputTokens: 0, outputTokens: 0, costUsd: 0 });
+    const res = await post(u, '/api/v1/topics/goals/outline', { title: 'Механика' });
+    expect(res.status).toBe(403);
+    expect(res.body.resource).toBe('goalsPerMonth');
   });
 
   test('админ (безлимит): maxThemes — число, а не null', async () => {
