@@ -351,11 +351,17 @@ const getDashboard = async (req, res) => {
 /* ════════════════════════════════════════════════════════════════════════
    ЛЕНТА АКТИВНОСТИ — отдельно для каждой роли
    ════════════════════════════════════════════════════════════════════════ */
+// Событие ленты — тип + данные; фразу собирает фронт на языке интерфейса (app.json → dashboard.act.*).
+// `text` (по-русски) оставлен для старой версии фронта, пока она не обновилась у пользователей.
 const buildTeacherActivity = async (teacherId) => {
-  // Оплаты не зависят от групп/уроков — запускаем сразу, параллельно
+  // Оплаты не зависят от групп/уроков — запускаем сразу, параллельно.
+  // Только одобренные: заявка ученика на проверке или отклонённая — ещё не оплата.
   const paymentsPromise = PaymentRecord.findAll({
-    where: { teacherId },
-    include: [{ model: Student, as: 'student', attributes: ['id', 'name'] }],
+    where: { teacherId, status: 'approved' },
+    include: [
+      { model: Student, as: 'student', attributes: ['id', 'name'] },
+      { model: User,    as: 'teacher', attributes: ['currency'] },
+    ],
     order: [['paidAt', 'DESC']],
     limit: 10,
     attributes: ['id', 'amount', 'paidAt'],
@@ -401,6 +407,8 @@ const buildTeacherActivity = async (teacherId) => {
       id:   `sub-${s.id}`,
       type: 'submission',
       text: `${s.student?.name ?? '?'} сдал(а) ДЗ «${s.Homework?.description?.slice(0, 40) ?? ''}»`,
+      name:  s.student?.name ?? null,
+      title: s.Homework?.description?.slice(0, 60) ?? '',
       at:   s.createdAt,
       extra: s.status === 'pending' ? 'Ждёт проверки' : 'Проверено',
     })),
@@ -408,6 +416,9 @@ const buildTeacherActivity = async (teacherId) => {
       id:   `pay-${p.id}`,
       type: 'payment',
       text: `${p.student?.name ?? '?'} оплатил(а) ${p.amount} zł`,
+      name:     p.student?.name ?? null,
+      amount:   Number(p.amount),
+      currency: p.teacher?.currency ?? 'PLN',
       at:   p.paidAt,
       extra: null,
     })),
@@ -426,7 +437,8 @@ const buildStudentActivity = async (userId) => {
       attributes: ['id', 'status', 'grade', 'createdAt', 'updatedAt'],
     }),
     PaymentRecord.findAll({
-      where: { studentId },
+      where: { studentId, status: 'approved' },
+      include: [{ model: User, as: 'teacher', attributes: ['currency'] }],
       order: [['paidAt', 'DESC']],
       limit: 10,
       attributes: ['id', 'amount', 'paidAt'],
@@ -443,6 +455,8 @@ const buildStudentActivity = async (userId) => {
         id:   `sub-${s.id}`,
         type: isGraded ? 'grade' : 'submission',
         text,
+        title: s.Homework?.description?.slice(0, 60) ?? '',
+        grade: isGraded ? s.grade : null,
         at:   s.updatedAt,
         extra: null,
       };
@@ -451,6 +465,8 @@ const buildStudentActivity = async (userId) => {
       id:   `pay-${p.id}`,
       type: 'payment',
       text: `Оплачено ${p.amount} zł`,
+      amount:   Number(p.amount),
+      currency: p.teacher?.currency ?? 'PLN',
       at:   p.paidAt,
       extra: null,
     })),
