@@ -17,7 +17,9 @@ const { langCodeOf, aiLanguage } = require('../utils/aiLanguage');
 
 const themesLimit = async (req) => {
   const me = await User.findByPk(req.user.id, { attributes: ['plan'] });
-  return { plan: planOf(req, me), max: limitFor('student', planOf(req, me), 'goalThemes') };
+  const plan = planOf(req, me);
+  // Безлимит (админ) — Infinity, а он в JSON становится null: потолок — сколько тем вообще даёт ИИ
+  return { plan, max: Math.min(limitFor('student', plan, 'goalThemes'), ai.GOAL_MAX_THEMES) };
 };
 
 // Цели и одиночные треки занимают лимит tracks; темы внутри цели — нет (у них свой goalThemes)
