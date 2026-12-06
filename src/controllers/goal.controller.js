@@ -1,11 +1,11 @@
 const crypto = require('crypto');
 const { Op } = require('sequelize');
-const { Topic, Quiz, User } = require('../models');
+const { Topic, Quiz, User, AiUsageLog } = require('../models');
 // Через объект модуля, а не деструктуризацией: так тесты подменяют ИИ (vi.spyOn)
 const ai = require('../services/aiQuiz');
 const { buildRoadmap } = require('../utils/roadmap');
 const { overLimit, planOf, limitFor } = require('../config/planLimits');
-const { enforceAi } = require('../utils/aiLimit');
+const { enforceAi, monthStart } = require('../utils/aiLimit');
 const { langCodeOf, aiLanguage } = require('../utils/aiLanguage');
 
 // Глобальная цель («Механика»): цель → темы (отдельные треки) → модули → подтемы.
@@ -60,6 +60,12 @@ const outline = async (req, res) => {
     const { title, subject, level } = req.body;
     const { plan, max } = await themesLimit(req);
     if (overLimit(res, 'student', plan, 'tracks', await countTopLevel(req.user.id))) return;
+    // Наброски за месяц — по журналу ИИ: считается каждый запрос, даже если цель так и не создали
+    // (платим за набросок, а не за создание)
+    const outlines = await AiUsageLog.count({
+      where: { userId: req.user.id, task: 'goal', createdAt: { [Op.gte]: monthStart() } },
+    });
+    if (overLimit(res, 'student', plan, 'goalsPerMonth', outlines)) return;
     if (await enforceAi(res, req.user.id, 'student')) return;
 
     const out = await ai.generateGoalOutline({
