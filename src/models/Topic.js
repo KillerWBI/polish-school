@@ -47,6 +47,15 @@ const Topic = sequelize.define('Topic', {
   // Язык контента трека (ISO-код, utils/aiLanguage). Ставится при создании по языку интерфейса;
   // NULL — трек старше 2026-11-28, его контент на русском.
   language: { type: DataTypes.STRING(5), allowNull: true },
+  // Глобальная цель: трек-цель (kind 'goal') — контейнер треков-тем (parentId → цель).
+  parentId: { type: DataTypes.UUID, allowNull: true },
+  kind:     { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'track' }, // 'track' | 'goal'
+  level:    { type: DataTypes.STRING(20), allowNull: true }, // school | university | practitioner
+  // Только у цели: { summary, knowledge, skill, canDo[], practice[{title,description}], notCovered[],
+  //   milestones[{at, label}] } — уровень по мере прохождения
+  assessment: { type: DataTypes.JSONB, allowNull: true },
+  // Тема цели создана по наброску — подробный план (модули → подтемы) ИИ составит при открытии
+  pendingExpand: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 });
 
 module.exports = Topic;

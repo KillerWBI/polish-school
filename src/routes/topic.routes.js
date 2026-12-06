@@ -1,14 +1,20 @@
 const router = require('express').Router();
-const { createTopic, submitAttempt, generateCards, reviewCard, gradeOpen, theoryReq, sourcesReq, moduleSourcesReq, cardsFromText, shareTopic } = require('../schemas/topic.schema');
+const { goalOutline, goalCreate, createTopic, submitAttempt, generateCards, reviewCard, gradeOpen, theoryReq, sourcesReq, moduleSourcesReq, cardsFromText, shareTopic } = require('../schemas/topic.schema');
 const { validate } = require('../middleware/validate');
 const auth = require('../middleware/auth');
 const { isStudent } = require('../middleware/role');
 const { aiRateLimit } = require('../middleware/aiRateLimit');
 const ctrl = require('../controllers/topic.controller');
 const cards = require('../controllers/trackCard.controller');
+const goals = require('../controllers/goal.controller');
 
 // Самостоятельные темы ученика с адаптивными AI-тестами — только ученик
 router.get('/',             auth, isStudent, ctrl.list);
+// Глобальная цель: набросок тем (ИИ) → создание цели с треками-темами → подробный план каждой темы (ИИ)
+// До '/:id' — иначе 'goals' поймался бы как id
+router.post('/goals/outline', auth, isStudent, aiRateLimit, validate(goalOutline), goals.outline);
+router.post('/goals',         auth, isStudent, validate(goalCreate), goals.create);
+router.post('/:id/expand',    auth, isStudent, aiRateLimit, goals.expand);
 router.get('/:id',          auth, isStudent, ctrl.getOne);
 router.post('/',            auth, isStudent, aiRateLimit, validate(createTopic), ctrl.create); // + AI-роадмап
 router.delete('/:id',       auth, isStudent, ctrl.remove);

@@ -121,6 +121,9 @@ Notification.belongsTo(User, { foreignKey: 'userId', as: 'recipient' });
 Topic.belongsTo(User, { foreignKey: 'userId', as: 'owner' });
 Topic.hasMany(Quiz, { foreignKey: 'topicId', as: 'attemptsList' });
 Quiz.belongsTo(Topic, { foreignKey: 'topicId', as: 'topicRef' });
+// Цель ↔ её треки-темы (каскад при удалении цели)
+Topic.hasMany(Topic, { foreignKey: 'parentId', as: 'children', onDelete: 'CASCADE' });
+Topic.belongsTo(Topic, { foreignKey: 'parentId', as: 'parent' });
 
 // TrackCard ↔ Topic (карточки трека, каскад при удалении темы) / User (владелец)
 Topic.hasMany(TrackCard, { foreignKey: 'topicId', as: 'cards', onDelete: 'CASCADE' });

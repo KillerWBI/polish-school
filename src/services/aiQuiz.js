@@ -303,22 +303,104 @@ const generateQuiz = async ({ userId, ...params }) => {
 // Разбить тему на модули и подтемы (от базового к продвинутому) + учебную цель.
 // Ширину выбирает ИИ: узкая тема — один модуль, широкая — несколько.
 // Возвращает { goal, modules: [{ title, steps: ['...'] }] } — в плоский roadmap собирает utils/roadmap.
-const generateRoadmap = async ({ title, subject, language = 'русский', userId }) => {
+// goal — тема входит в глобальную цель: { title, level, modules: ['подтема из наброска', ...] }.
+//   Тогда план крупнее и опирается на набросок цели, а не на догадку о ширине темы.
+const generateRoadmap = async ({ title, subject, language = 'русский', userId, goal = null }) => {
+  const width = goal
+    ? `Это одна из тем большой цели "${goal.title}" (уровень: ${LEVEL_NAME[goal.level] || LEVEL_NAME.university}).
+${goal.modules?.length ? `Возьми за модули эти подтемы (можно уточнить названия, порядок сохрани):\n${goal.modules.map((m) => `- ${m}`).join('\n')}\n` : ''}Сделай 3–10 модулей по 3–6 подтем; всего не больше ${GOAL_MAX_STEPS} подтем. Глубина — под указанный уровень.`
+    : 'Оцени ширину темы. Узкая тема — 1 модуль из 4–6 подтем. Широкая — 2–6 модулей по 3–6 подтем; всего не больше 30 подтем.';
   const prompt = `Составь учебный план для самостоятельного изучения темы.
 Тема: "${title}".${subject ? `\nПредмет: ${subject}.` : ''}
 Язык ответа: ${language}.
-Оцени ширину темы. Узкая тема — 1 модуль из 4–6 подтем. Широкая — 2–6 модулей по 3–6 подтем.
-Модули и подтемы — от базовых к продвинутым, логичная последовательность изучения; всего не больше 30 подтем.
+${width}
+Модули и подтемы — от базовых к продвинутым, логичная последовательность изучения.
 Каждая подтема — конкретная и проверяемая тестом (не «Введение», не «Повторение»).
 Если модуль один, назови его так же, как тему.
 Также сформулируй краткую учебную цель темы (1 предложение).
 Верни СТРОГО валидный JSON без markdown, без текста вокруг, по схеме:
 {"goal":"...","modules":[{"title":"модуль","steps":["подтема 1","подтема 2"]}]}
 Ничего, кроме JSON, не выводи.`;
-  const parsed = await chatJSON({ user: prompt, maxTokens: 2500, temperature: 0.5, task: 'roadmap', userId });
+  const parsed = await chatJSON({ user: prompt, maxTokens: goal ? 4000 : 2500, temperature: 0.5, task: 'roadmap', userId });
   const modules = Array.isArray(parsed.modules) ? parsed.modules : [];
   if (!modules.length) throw new Error('AI вернул пустой роадмап');
   return { goal: typeof parsed.goal === 'string' ? parsed.goal.trim() : null, modules };
+};
+
+// ── Глобальная цель ─────────────────────────────────────────────────────────────────────────────
+// Уровни цели: от него зависит глубина плана и оценка «что будете знать».
+const LEVEL_NAME = {
+  school:       'школьный — понимание основ, решение типовых задач',
+  university:   'университетский — уровень 1–2 курса технического вуза',
+  practitioner: 'практик — применение в реальной работе и проектах',
+};
+const GOAL_MAX_THEMES = 10;     // тем у цели (каждая — отдельный трек)
+const GOAL_MAX_SUBTOPICS = 10;  // подтем у темы в наброске (станут модулями трека)
+const GOAL_MAX_STEPS = 40;      // подтем-шагов в треке темы цели
+
+const gStr = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const gList = (v, n, max = 200) => (Array.isArray(v) ? v : []).map((x) => gStr(x, max)).filter(Boolean).slice(0, n);
+
+// Ответ ИИ → набросок цели. Мусор отбрасывается, лимиты режутся здесь, а не доверяются промпту.
+const normalizeGoalOutline = (parsed) => {
+  const seen = new Set();
+  const themes = [];
+  for (const th of Array.isArray(parsed?.themes) ? parsed.themes : []) {
+    const title = gStr(th?.title, 150);
+    const key = title.toLowerCase();
+    if (!title || seen.has(key)) continue; // дубли тем между собой
+    seen.add(key);
+    themes.push({ title, summary: gStr(th?.summary, 400), subtopics: gList(th?.subtopics, GOAL_MAX_SUBTOPICS, 150) });
+    if (themes.length === GOAL_MAX_THEMES) break;
+  }
+  const a = parsed?.assessment || {};
+  const milestones = (Array.isArray(a.milestones) ? a.milestones : [])
+    .map((x) => ({ at: Math.max(0, Math.min(100, Math.round(Number(x?.at)))), label: gStr(x?.label, 300) }))
+    .filter((x) => Number.isFinite(x.at) && x.label)
+    .sort((x, y) => x.at - y.at)
+    .slice(0, 5);
+  return {
+    goal: gStr(parsed?.goal, 400) || null,
+    themes,
+    assessment: {
+      summary:    gStr(a.summary, 600),
+      knowledge:  gStr(a.knowledge, 400),
+      skill:      gStr(a.skill, 400),
+      canDo:      gList(a.canDo, 10),
+      practice:   (Array.isArray(a.practice) ? a.practice : [])
+        .map((p) => ({ title: gStr(p?.title, 150), description: gStr(p?.description, 400) }))
+        .filter((p) => p.title).slice(0, 8),
+      notCovered: gList(a.notCovered, 8),
+      milestones,
+    },
+  };
+};
+
+// Глобальная цель («Механика») → до 10 тем, у каждой до 10 подтем + оценка итогового уровня.
+// Один вызов: подробные планы тем составляются потом, по одному на тему (generateRoadmap с goal).
+const generateGoalOutline = async ({ title, subject, level = 'university', language = 'русский', userId }) => {
+  const prompt = `Разбей большую учебную цель на темы для самостоятельного изучения.
+Цель: "${title}".${subject ? `\nОбласть: ${subject}.` : ''}
+Желаемый уровень: ${LEVEL_NAME[level] || LEVEL_NAME.university}.
+Язык ответа: ${language}.
+- themes — 4–${GOAL_MAX_THEMES} тем в порядке изучения (каждая станет отдельным треком). Сколько нужно по объёму цели, не больше.
+  У темы: title, summary (1 предложение — что в ней), subtopics — 4–${GOAL_MAX_SUBTOPICS} подтем от базовых к продвинутым.
+  Темы не повторяют друг друга; без «Введение», «Повторение», «Итоги».
+- assessment — честная оценка того, что даст прохождение ВСЕХ тем:
+  summary — уровень одним-двумя предложениями с ориентиром (например «как после 1-го курса технического вуза»);
+  knowledge — уровень знаний; skill — уровень навыка (что сможет делать сам);
+  canDo — 5–8 конкретных задач, которые человек сможет решать;
+  practice — 3–6 практических проектов/упражнений, без которых знание останется теорией (title, description);
+  notCovered — 2–5 вещей, которых этот план НЕ даст (куда расти дальше);
+  milestones — 4 отметки прогресса: at 25, 50, 75, 100 и label — что человек уже умеет на этой отметке.
+Верни СТРОГО валидный JSON без markdown по схеме:
+{"goal":"цель одним предложением","themes":[{"title":"...","summary":"...","subtopics":["..."]}],"assessment":{"summary":"...","knowledge":"...","skill":"...","canDo":["..."],"practice":[{"title":"...","description":"..."}],"notCovered":["..."],"milestones":[{"at":25,"label":"..."}]}}
+Ничего, кроме JSON.`;
+  // Структура всей цели — ошибка дорогая (на ней строятся до 10 треков): сильной модели, если тариф позволяет
+  const parsed = await chatJSON({ user: prompt, maxTokens: 6000, temperature: 0.4, effort: 'medium', tier: 'premium', task: 'goal', userId });
+  const outline = normalizeGoalOutline(parsed);
+  if (outline.themes.length < 2) throw new Error('ИИ не смог разбить цель на темы, попробуйте сформулировать иначе');
+  return outline;
 };
 
 // Сгенерировать флеш-карточки (front/back) по подтеме шага трека для интервального повторения.
@@ -552,4 +634,4 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown, бе
   return words;
 };
 
-module.exports = { generateQuiz, normalizeQuestions, generateRoadmap, generateTheory, normalizeTheory, generateFlashcards, generateFlashcardsFromText, gradeOpenAnswers, suggestSources, suggestSourcesForSteps, generateVocab };
+module.exports = { generateGoalOutline, normalizeGoalOutline, GOAL_MAX_THEMES, GOAL_MAX_SUBTOPICS, GOAL_MAX_STEPS, generateQuiz, normalizeQuestions, generateRoadmap, generateTheory, normalizeTheory, generateFlashcards, generateFlashcardsFromText, gradeOpenAnswers, suggestSources, suggestSourcesForSteps, generateVocab };

@@ -8,7 +8,8 @@ const crypto = require('crypto');
 const MAX_STEPS = 30; // больше — трек превращается в список, который никто не пройдёт
 
 // Модули от ИИ [{ title, steps: ['подтема', ...] }] → плоский roadmap.
-const buildRoadmap = (modules) => {
+// max — потолок подтем: у обычного трека MAX_STEPS, у темы глобальной цели больше (она крупнее).
+const buildRoadmap = (modules, max = MAX_STEPS) => {
   const steps = [];
   for (const m of Array.isArray(modules) ? modules : []) {
     const moduleTitle = String(m?.title ?? '').trim();
@@ -16,7 +17,7 @@ const buildRoadmap = (modules) => {
     if (!moduleTitle || !titles.length) continue;
     const moduleId = crypto.randomUUID();
     for (const title of titles) {
-      if (steps.length === MAX_STEPS) return steps;
+      if (steps.length === max) return steps;
       steps.push({ id: crypto.randomUUID(), title, order: steps.length, mastery: 0, attempts: 0, moduleId, moduleTitle });
     }
   }
