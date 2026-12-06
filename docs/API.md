@@ -183,7 +183,8 @@ GET /users/search?username=stud
   "socialTelegram": "ivan_pl",
   "socialWhatsApp": "+48123456789",
   "socialLinkedIn": "ivan-petrov",
-  "languages": [{ "code": "pl", "level": "C1" }, { "code": "en", "level": "B2" }]
+  "languages": [{ "code": "pl", "level": "C1" }, { "code": "en", "level": "B2" }],
+  "contentLanguage": "pl"   // язык материалов и ответов ИИ (ru/uk/pl/en/de/es/fr) или null — как интерфейс
 }
 
 // Response 200 — публичный профиль с новыми значениями
@@ -194,6 +195,9 @@ GET /users/search?username=stud
 - `username`: `/^[a-z0-9_]{3,40}$/`, уникальность проверяется
 - `bio`: до 300 символов
 - `languages`: массив объектов с обязательным `code`; `level` опционален (для учителя — пусто)
+- `contentLanguage`: один из языков `utils/aiLanguage` или `null`. Язык новых треков, тестов и ответов ИИ
+  (`langCodeOf`: настройка → `X-Lang` → `ru`). Готовое не переводится — язык трека в `Topic.language`.
+  `POST /ai/quiz` без `language` берёт его же. Отдаётся в `GET /auth/me`.
 
 ### GET /users/@:username/profile
 Возвращает публичный профиль любого пользователя. Доступ — все авторизованные. Аналитика отдаётся отдельным endpoint (Sprint B).
