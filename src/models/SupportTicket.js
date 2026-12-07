@@ -23,6 +23,8 @@ const SupportTicket = sequelize.define('SupportTicket', {
     defaultValue: 'question',
   },
   message: { type: DataTypes.TEXT, allowNull: false },
+  // Язык интерфейса, с которого написали (X-Lang) — на нём уходит ответ поддержки
+  language: { type: DataTypes.STRING(5), allowNull: true },
   status: {
     type: DataTypes.ENUM('open', 'in_progress', 'resolved'),
     allowNull: false,

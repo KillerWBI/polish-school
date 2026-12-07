@@ -239,7 +239,7 @@ const bulkInvite = async (req, res) => {
           teacherName: teacher.name,
           groupName: group.name,
           token: invitation.token,
-        });
+        }, req.get('x-lang')); // получателя на платформе ещё нет — язык приглашающего
         results.push({ email, status: 'sent' });
       } catch (e) {
         console.error('[invite] письмо не ушло:', email, e.message);

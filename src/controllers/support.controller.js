@@ -10,6 +10,7 @@ const createTicket = async (req, res) => {
       name, email, subject,
       category: category || 'question',
       message,
+      language: String(req.get('x-lang') || '').slice(0, 5) || null, // на нём придёт ответ
     });
     res.status(201).json({ data: { id: ticket.id } });
   } catch (err) {
@@ -69,7 +70,7 @@ const updateTicket = async (req, res) => {
       sendSupportReplyEmail(ticket.email, ticket.name, {
         subject: ticket.subject,
         reply: patch.adminReply,
-      }).catch((e) => console.error('[support reply email] ошибка:', e.message));
+      }, ticket.language).catch((e) => console.error('[support reply email] ошибка:', e.message));
     }
 
     res.json({ data: ticket });

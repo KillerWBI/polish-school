@@ -3,6 +3,9 @@ const jwt    = require('jsonwebtoken');
 const crypto = require('crypto');
 const { User } = require('../models');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('../services/email');
+const { LANGS } = require('../utils/notifyText');
+// Язык интерфейса из заголовка X-Lang ('pl', 'en', …) или null
+const reqLang = (req) => { const c = String(req.get('x-lang') || '').slice(0, 2).toLowerCase(); return LANGS.includes(c) ? c : null; };
 const { validateEmail } = require('../services/emailValidator');
 const { generateUsername } = require('../utils/username');
 const { issueCsrfToken, clearCsrfToken } = require('../middleware/csrf');
@@ -62,7 +65,9 @@ const generateVerificationToken = () => ({
 });
 
 // Базовая логика создания пользователя + отправки письма верификации
-const createUserWithVerification = async ({ name, email, password, role }) => {
+// lang — язык интерфейса, с которого регистрируются (X-Lang): на нём письмо и будущие push/напоминания
+const createUserWithVerification = async ({ name, email, password, role, lang }) => {
+  const uiLanguage = LANGS.includes(lang) ? lang : null;
   const hash = await bcrypt.hash(password, 10);
   const { token, expiresAt } = generateVerificationToken();
   const username = await generateUsername(name);
@@ -75,10 +80,11 @@ const createUserWithVerification = async ({ name, email, password, role }) => {
     emailVerified: false,
     emailVerificationToken: token,
     emailVerificationExpiresAt: expiresAt,
+    uiLanguage,
   });
   // Не блокируем регистрацию если письмо упало — логируем и продолжаем
   try {
-    await sendVerificationEmail(email, name, token);
+    await sendVerificationEmail(email, name, token, uiLanguage);
   } catch (err) {
     console.error('Не удалось отправить письмо верификации:', err);
   }
@@ -110,7 +116,7 @@ const register = async (req, res) => {
       return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
 
-    const user  = await createUserWithVerification({ name, email, password, role: 'student' });
+    const user  = await createUserWithVerification({ name, email, password, role: 'student', lang: reqLang(req) });
     // Пришёл по ссылке из письма — сразу оказывается в группе, куда его звали,
     // без второго шага «найдите приглашение и примите».
     await acceptInviteToken(user, req.body.invite);
@@ -231,7 +237,7 @@ const registerTeacher = async (req, res) => {
       return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
 
-    const user  = await createUserWithVerification({ name, email, password, role: 'teacher' });
+    const user  = await createUserWithVerification({ name, email, password, role: 'teacher', lang: reqLang(req) });
     // Преподавателя мог позвать его ученик — связываем карточку с новым аккаунтом
     await acceptInviteToken(user, req.body.invite);
     const token = signToken(user);
@@ -290,7 +296,7 @@ const resendVerification = async (req, res) => {
       emailVerificationExpiresAt: expiresAt,
     });
 
-    await sendVerificationEmail(user.email, user.name, token);
+    await sendVerificationEmail(user.email, user.name, token, reqLang(req) || user.uiLanguage);
     res.json({ data: { message: 'Письмо отправлено' } });
   } catch (err) {
     console.error(err);
@@ -335,7 +341,7 @@ const forgotPassword = async (req, res) => {
       const { token, expiresAt } = generateResetToken();
       await user.update({ passwordResetToken: token, passwordResetExpiresAt: expiresAt });
       try {
-        await sendPasswordResetEmail(user.email, user.name, token);
+        await sendPasswordResetEmail(user.email, user.name, token, reqLang(req) || user.uiLanguage);
       } catch (mailErr) {
         console.error('Не удалось отправить письмо сброса:', mailErr);
         // не раскрываем ошибку клиенту — отвечаем как обычно

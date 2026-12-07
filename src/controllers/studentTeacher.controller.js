@@ -133,10 +133,10 @@ const invite = async (req, res) => {
     const student = await User.findByPk(req.user.id, { attributes: ['name'] });
 
     await sendTeacherInviteEmail(email, {
-      studentName: student?.name || 'Ваш ученик',
+      studentName: student?.name || null,
       subject: card.subject,
       token,
-    });
+    }, req.get('x-lang')); // преподавателя на платформе ещё нет — язык ученика
     // Пишем в карточку только после успешной отправки: иначе «приглашение отправлено»
     // осталось бы в интерфейсе там, где письмо на самом деле не ушло.
     await card.update({ inviteEmail: email, inviteToken: token, inviteSentAt: new Date() });

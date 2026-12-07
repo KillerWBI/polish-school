@@ -69,14 +69,14 @@ const remindGroupLessons = async (targetDate) => {
   const teacherMap = new Map(teachers.map(t => [t.id, t.name]));
 
   for (const lesson of lessons) {
-    const teacherName = teacherMap.get(lesson.Group?.teacherId) || 'преподаватель';
+    const teacherName = teacherMap.get(lesson.Group?.teacherId) || null;
     // Ученики группы с реальными аккаунтами
     const members = await GroupStudent.findAll({
       where: { groupId: lesson.groupId },
       include: [{
         model: Student, as: 'student',
         where: { userId: { [Op.ne]: null } },
-        include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name'] }],
+        include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name', 'uiLanguage'] }],
       }],
     }).catch(() => []);
 
@@ -87,7 +87,7 @@ const remindGroupLessons = async (targetDate) => {
         date: lesson.date, time: lesson.time,
         topic: lesson.topic, lessonLink: lesson.lessonLink,
         teacherName,
-      }).catch(e => console.error(`[reminders] lesson email error: ${e.message}`));
+      }, account.uiLanguage).catch(e => console.error(`[reminders] lesson email error: ${e.message}`));
     }
   }
 };
@@ -98,7 +98,7 @@ const remindIndividualLessons = async (targetDate) => {
     where: { date: targetDate },
     include: [
       { model: Student, as: 'student', where: { userId: { [Op.ne]: null } },
-        include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name'] }] },
+        include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name', 'uiLanguage'] }] },
       { model: User, as: 'teacher', attributes: ['name'] },
     ],
     attributes: ['id', 'date', 'time', 'topic', 'lessonLink'],
@@ -110,8 +110,8 @@ const remindIndividualLessons = async (targetDate) => {
     sendLessonReminderEmail(account.email, account.name, {
       date: lesson.date, time: lesson.time,
       topic: lesson.topic, lessonLink: lesson.lessonLink,
-      teacherName: lesson.teacher?.name || 'преподаватель',
-    }).catch(e => console.error(`[reminders] ind lesson email error: ${e.message}`));
+      teacherName: lesson.teacher?.name || null,
+    }, account.uiLanguage).catch(e => console.error(`[reminders] ind lesson email error: ${e.message}`));
   }
 };
 
@@ -131,7 +131,7 @@ const remindHomeworkDeadlines = async (targetDate) => {
 
   for (const hw of hws) {
     const submittedStudentIds = new Set((hw.submissions || []).map(s => s.studentId));
-    const deadlineStr = hw.deadline ? new Date(hw.deadline).toLocaleDateString('ru-RU') : '';
+    const deadlineStr = hw.deadline || ''; // формат даты — в письме, по языку получателя
     const lessonTitle = hw.Lesson?.Group?.name || null;
 
     let studentsToNotify = [];
@@ -145,7 +145,7 @@ const remindHomeworkDeadlines = async (targetDate) => {
         include: [{
           model: Student, as: 'student',
           where: { userId: { [Op.ne]: null } },
-          include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name'] }],
+          include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name', 'uiLanguage'] }],
         }],
       }).catch(() => []);
     } else if (hw.individualLessonId) {
@@ -154,7 +154,7 @@ const remindHomeworkDeadlines = async (targetDate) => {
         include: [{
           model: Student, as: 'student',
           where: { userId: { [Op.ne]: null } },
-          include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name'] }],
+          include: [{ model: User, as: 'account', where: { emailVerified: true }, attributes: ['email', 'name', 'uiLanguage'] }],
         }],
       }).catch(() => null);
       if (il?.student && !submittedStudentIds.has(il.student.id)) {
@@ -167,7 +167,7 @@ const remindHomeworkDeadlines = async (targetDate) => {
       if (!account?.email) continue;
       sendHomeworkReminderEmail(account.email, account.name, {
         description: hw.description, deadline: deadlineStr, lessonTitle,
-      }).catch(e => console.error(`[reminders] hw email error: ${e.message}`));
+      }, account.uiLanguage).catch(e => console.error(`[reminders] hw email error: ${e.message}`));
     }
   }
 };
