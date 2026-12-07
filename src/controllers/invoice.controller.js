@@ -131,8 +131,7 @@ const create = async (req, res) => {
     if (student.userId) {
       createNotification(student.userId, {
         type: 'invoice_issued',
-        title: 'Выставлен счёт на оплату',
-        body: `№ ${invoice.number} · ${total} ${invoice.currency}`,
+        params: { number: invoice.number, total, currency: invoice.currency },
         link: '/payments?tab=invoices',
       });
     }

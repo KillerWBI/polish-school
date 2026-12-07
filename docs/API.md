@@ -816,6 +816,9 @@ GET /users/@ivan_petrov/profile
 | PATCH | `/notifications/:id/read` | ✅ | any | Отметить одно прочитанным |
 | PATCH | `/notifications/read-all` | ✅ | any | Отметить все прочитанными |
 
+> `title`/`body` в ответах — на языке интерфейса (`X-Lang`): сервер собирает их из `type` + параметров
+> события (`utils/notifyText.js`). Для типов без перевода — сохранённый текст.
+
 ```json
 // GET /notifications → Response 200
 { "data": [{ "id","type","title","body","link","readAt","createdAt" }], "meta": { "unreadCount": 3 } }

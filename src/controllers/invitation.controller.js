@@ -65,8 +65,7 @@ const create = async (req, res) => {
     // Уведомляем приглашённого ученика (fire-and-forget)
     createNotification(inviteeUserId, {
       type: 'invitation_received',
-      title: 'Приглашение в группу',
-      body: `«${group.name}»`,
+      params: { group: group.name },
       link: '/groups',
     });
 
@@ -227,8 +226,7 @@ const bulkInvite = async (req, res) => {
         // Уведомление внутри приложения — тот же путь, что у приглашения по нику
         await createNotification(existing.id, {
           type: 'invitation_received',
-          title: 'Приглашение в группу',
-          body: `${teacher.name} — «${group.name}»`,
+          params: { teacher: teacher.name, group: group.name },
           link: '/groups',
         });
         results.push({ email, status: 'notified' });

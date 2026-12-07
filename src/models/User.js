@@ -47,6 +47,9 @@ const User = sequelize.define('User', {
   // Язык материалов (ISO-код, utils/aiLanguage): на нём ИИ пишет новые треки, тесты и разбор.
   // NULL — как язык интерфейса. Созданное раньше остаётся на своём языке (Topic.language).
   contentLanguage: { type: DataTypes.STRING(5), allowNull: true },
+  // Язык интерфейса, которым человек пользовался последним (заголовок X-Lang, middleware/auth).
+  // Нужен, когда сервер пишет человеку сам, без запроса от него: push-уведомления.
+  uiLanguage: { type: DataTypes.STRING(5), allowNull: true },
   // Тариф учителя (SaaS-подписка). Управляется вебхуками Paddle (billing).
   plan: {
     type: DataTypes.ENUM('free', 'basic', 'pro', 'school'),

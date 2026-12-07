@@ -4,6 +4,10 @@ const { getStudentIdsForUser, getTeacherStudentIds } = require('../utils/student
 const { createNotification } = require('../utils/notify');
 const { isAllowedUploadUrl } = require('../utils/cloudinary');
 
+// Валюта преподавателя — для суммы в уведомлении об оплате
+const currencyOfTeacher = async (teacherId) =>
+  (await User.findByPk(teacherId, { attributes: ['currency'] }))?.currency || 'PLN';
+
 // getTeacherStudentIds — все Student.id учителя из таблицы Student (utils/students.js).
 // Раньше тут был локальный вариант через GroupStudent+IndividualCourse — он терял учеников
 // с одними лишь разовыми инд.уроками (individualCourseId=null) и учеников, убранных из групп
@@ -157,8 +161,7 @@ const recordPayment = async (req, res) => {
     if (student.userId) {
       createNotification(student.userId, {
         type: 'payment_recorded',
-        title: 'Оплата зафиксирована',
-        body: `Внесено ${Math.round(Number(amount))} zł`,
+        params: { amount: Number(amount), currency: await currencyOfTeacher(teacherId) },
         link: '/payments',
       });
     }
@@ -451,8 +454,7 @@ const studentRecordPayment = async (req, res) => {
     // Уведомляем учителя о новой оплате на проверку (fire-and-forget)
     createNotification(teacherId, {
       type: 'payment_submitted',
-      title: 'Оплата на проверку',
-      body: `${student.name}: ${Math.round(parseFloat(amount))} zł`,
+      params: { name: student.name, amount: parseFloat(amount), currency: await currencyOfTeacher(teacherId) },
       link: '/payments',
     });
 
@@ -503,8 +505,7 @@ const approvePayment = async (req, res) => {
     if (record.student?.userId) {
       createNotification(record.student.userId, {
         type: 'payment_approved',
-        title: 'Оплата подтверждена',
-        body: `${Math.round(parseFloat(record.amount))} zł зачтено`,
+        params: { amount: parseFloat(record.amount), currency: await currencyOfTeacher(req.user.id) },
         link: '/payments',
       });
     }
@@ -531,8 +532,7 @@ const rejectPayment = async (req, res) => {
     if (record.student?.userId) {
       createNotification(record.student.userId, {
         type: 'payment_rejected',
-        title: 'Оплата отклонена',
-        body: reason ? `Причина: ${reason}` : `${Math.round(parseFloat(record.amount))} zł`,
+        params: { reason, amount: parseFloat(record.amount), currency: await currencyOfTeacher(req.user.id) },
         link: '/payments',
       });
     }

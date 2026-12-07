@@ -17,6 +17,9 @@ const Notification = sequelize.define('Notification', {
   type:  { type: DataTypes.STRING, allowNull: false },
   title: { type: DataTypes.STRING, allowNull: false },
   body:  { type: DataTypes.STRING, allowNull: true },
+  // Числа и имена события (сумма, оценка, группа). Из type+params текст собирается на языке
+  // читателя (utils/notifyText); title/body — запасной текст для типов без перевода.
+  params: { type: DataTypes.JSONB, allowNull: true },
   // Куда вести по клику (относительный путь фронта, напр. /homework)
   link:  { type: DataTypes.STRING, allowNull: true },
   // Прочитано (null = не прочитано)

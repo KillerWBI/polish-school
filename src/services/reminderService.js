@@ -49,19 +49,10 @@ const remindDueReviews = async () => {
     if (total <= 0) continue;
     createNotification(userId, {
       type: 'review_due',
-      title: `${total} ${pluralCards(total)} на повторение`,
-      body: 'Пройдите ежедневную сессию, чтобы закрепить материал.',
+      params: { count: total },
       link: '/study',
     }).catch(() => {});
   }
-};
-
-// «карточка/карточки/карточек» по числу
-const pluralCards = (n) => {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return 'карточка';
-  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return 'карточки';
-  return 'карточек';
 };
 
 // Групповые уроки — все студенты группы с реальными аккаунтами

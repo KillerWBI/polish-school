@@ -204,8 +204,6 @@ const create = async (req, res) => {
       Student.findAll({ where: { id: pendingStudentIds }, attributes: ['userId'] })
         .then((rows) => notifyMany(rows.map(s => s.userId).filter(Boolean), {
           type: 'attendance_pending',
-          title: 'Подтвердите посещение',
-          body: 'Учитель отметил вас на уроке',
           link: '/attendance',
         }))
         .catch(() => {});

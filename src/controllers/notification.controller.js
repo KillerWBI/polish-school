@@ -1,5 +1,15 @@
 const { Notification } = require('../models');
 const { Op } = require('sequelize');
+const { renderNotification } = require('../utils/notifyText');
+
+// Текст уведомления — на языке интерфейса читателя (X-Lang), а не на том, на котором его сохранили
+const localize = (req, rows) => rows.map((n) => {
+  const json = n.toJSON();
+  const text = renderNotification(json.type, json.params, req.get('x-lang'));
+  if (text) Object.assign(json, text);
+  delete json.params;
+  return json;
+});
 
 // Сколько прочитанное уведомление ещё висит в колокольчике.
 // Убирать сразу нельзя: пользователь кликает по списку, и запись исчезала бы под курсором.
@@ -26,7 +36,7 @@ const list = async (req, res) => {
     });
     const unreadCount = await Notification.count({ where: { userId: req.user.id, readAt: null } });
 
-    res.json({ data: rows, meta: { unreadCount } });
+    res.json({ data: localize(req, rows), meta: { unreadCount } });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Ошибка получения уведомлений' });
@@ -46,7 +56,7 @@ const history = async (req, res) => {
       offset: (page - 1) * limit,
     });
 
-    res.json({ data: rows, meta: { page, limit, total: count, pages: Math.ceil(count / limit) } });
+    res.json({ data: localize(req, rows), meta: { page, limit, total: count, pages: Math.ceil(count / limit) } });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Ошибка получения истории событий' });

@@ -172,8 +172,7 @@ const create = async (req, res) => {
     resolveHwRecipients(lessonId, individualLessonId).then((userIds) => {
       notifyMany(userIds, {
         type: 'homework_assigned',
-        title: 'Новое домашнее задание',
-        body: (description || '').slice(0, 120),
+        params: { text: (description || '').slice(0, 120) },
         link: '/homework',
       });
     }).catch(() => {});
@@ -315,8 +314,7 @@ const gradeSubmission = async (req, res) => {
       Student.findByPk(sub.studentId, { attributes: ['userId'] }).then((st) => {
         if (st?.userId) createNotification(st.userId, {
           type: 'homework_graded',
-          title: 'Ваше ДЗ оценили',
-          body: `Оценка: ${grade}`,
+          params: { grade },
           link: '/homework',
         });
       }).catch(() => {});
