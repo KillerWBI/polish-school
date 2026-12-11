@@ -155,6 +155,7 @@ Query: `?period=day|week|month` (default `month`)
 | GET | `/users/:id` | ✅ | teacher / own | Профиль пользователя |
 | PUT | `/users/:id` | ✅ | teacher / own | Обновить имя (email не меняется) |
 | **PUT** | **`/users/me/profile`** | ✅ | any | **Обновить свой профиль (Instagram-поля)** |
+| PUT | `/users/me/tour-seen` | ✅ | any | Отметить тур вкладки увиденным: `{ key: "student.vocab" | "off" }` → `tourSeen` |
 | **GET** | **`/users/search?username=`** | ✅ | teacher | **C3: поиск учеников по ПОХОЖЕМУ нику/имени для приглашения** |
 
 > ⏸️ `GET /users/@:username/profile` и `/:id/follow` — **размонтированы** (соц-слой запаркован, security H3). `GET /users` теперь **без email** (PII).
