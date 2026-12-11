@@ -50,6 +50,9 @@ const User = sequelize.define('User', {
   // Язык интерфейса, которым человек пользовался последним (заголовок X-Lang, middleware/auth).
   // Нужен, когда сервер пишет человеку сам, без запроса от него: push-уведомления.
   uiLanguage: { type: DataTypes.STRING(5), allowNull: true },
+  // Увиденные туры по вкладкам { "student.vocab": 1, "off": 1 } — чтобы тур шёл один раз на человека,
+  // а не на браузер (components/tour/Tour.jsx на фронте)
+  tourSeen: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
   // Тариф учителя (SaaS-подписка). Управляется вебхуками Paddle (billing).
   plan: {
     type: DataTypes.ENUM('free', 'basic', 'pro', 'school'),

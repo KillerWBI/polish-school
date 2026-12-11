@@ -32,4 +32,9 @@ const updateProfile = z.object({
   contentLanguage: z.enum(Object.keys(AI_LANG_NAMES)).nullable().optional(),
 });
 
-module.exports = { updateUser, updateProfile };
+// Отметка «тур вкладки увиден»: роль.страница ("student.vocab") или "off" — больше не показывать
+const tourSeen = z.object({
+  key: z.string().regex(/^(off|[a-z]+\.[a-zA-Z-]{1,40})$/),
+});
+
+module.exports = { updateUser, updateProfile, tourSeen };

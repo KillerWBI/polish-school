@@ -274,4 +274,22 @@ const searchByUsername = async (req, res) => {
   }
 };
 
-module.exports = { getAll, getOne, update, updateProfile, getPublicProfile, getMyStudents, searchByUsername };
+// PUT /users/me/tour-seen { key } — тур вкладки увиден (или "off" — больше не показывать).
+// Ключи пишутся только из фиксированного набора туров; потолок — на случай мусора.
+const markTourSeen = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.user.id, { attributes: ['id', 'tourSeen'] });
+    if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+    const seen = user.tourSeen || {};
+    if (!seen[req.body.key] && Object.keys(seen).length < 200) {
+      user.tourSeen = { ...seen, [req.body.key]: 1 };
+      await user.save();
+    }
+    res.json({ data: user.tourSeen });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Ошибка сохранения' });
+  }
+};
+
+module.exports = { getAll, getOne, update, updateProfile, getPublicProfile, getMyStudents, searchByUsername, markTourSeen };

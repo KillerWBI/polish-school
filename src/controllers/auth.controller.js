@@ -101,6 +101,7 @@ const userResponse = (user) => ({
   currency:      user.currency, // валюта преподавателя — в ней все его суммы
   emailVerified: user.emailVerified,
   avatar:        user.avatar,
+  tourSeen:      user.tourSeen || {}, // увиденные туры — иначе после входа тур шёл бы заново
 });
 
 const register = async (req, res) => {
@@ -211,7 +212,7 @@ const me = async (req, res) => {
         'id', 'name', 'username', 'email', 'role', 'plan', 'currency', 'emailVerified',
         'avatar', 'coverImage', 'bio',
         'socialTelegram', 'socialWhatsApp', 'socialLinkedIn', 'socialInstagram', 'phone',
-        'languages', 'paymentDetails', 'contentLanguage',
+        'languages', 'paymentDetails', 'contentLanguage', 'tourSeen',
       ],
     });
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
