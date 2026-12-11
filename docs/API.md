@@ -38,7 +38,8 @@ Response format:
 ### POST /auth/register
 ```json
 // Body
-{ "name": "Анна", "email": "anna@mail.com", "password": "123456" }
+{ "name": "Анна", "email": "anna@mail.com", "password": "123456", "invite"?: "<токен>", "ref"?: "fb-korepetycje" }
+// ref — источник регистрации (так же у /register-teacher) → User.signupSource, сводка в GET /admin/stats → sources
 
 // Response 201
 { "data": { "token": "...", "user": { "id", "name", "email", "role": "student" } } }

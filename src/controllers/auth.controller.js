@@ -66,7 +66,7 @@ const generateVerificationToken = () => ({
 
 // Базовая логика создания пользователя + отправки письма верификации
 // lang — язык интерфейса, с которого регистрируются (X-Lang): на нём письмо и будущие push/напоминания
-const createUserWithVerification = async ({ name, email, password, role, lang }) => {
+const createUserWithVerification = async ({ name, email, password, role, lang, source }) => {
   const uiLanguage = LANGS.includes(lang) ? lang : null;
   const hash = await bcrypt.hash(password, 10);
   const { token, expiresAt } = generateVerificationToken();
@@ -81,6 +81,7 @@ const createUserWithVerification = async ({ name, email, password, role, lang })
     emailVerificationToken: token,
     emailVerificationExpiresAt: expiresAt,
     uiLanguage,
+    signupSource: source || null,
   });
   // Не блокируем регистрацию если письмо упало — логируем и продолжаем
   try {
@@ -117,7 +118,7 @@ const register = async (req, res) => {
       return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
 
-    const user  = await createUserWithVerification({ name, email, password, role: 'student', lang: reqLang(req) });
+    const user  = await createUserWithVerification({ name, email, password, role: 'student', lang: reqLang(req), source: req.body.ref });
     // Пришёл по ссылке из письма — сразу оказывается в группе, куда его звали,
     // без второго шага «найдите приглашение и примите».
     await acceptInviteToken(user, req.body.invite);
@@ -238,7 +239,7 @@ const registerTeacher = async (req, res) => {
       return res.status(400).json({ error: 'Аккаунт с таким email уже существует', code: 'EMAIL_TAKEN' });
     }
 
-    const user  = await createUserWithVerification({ name, email, password, role: 'teacher', lang: reqLang(req) });
+    const user  = await createUserWithVerification({ name, email, password, role: 'teacher', lang: reqLang(req), source: req.body.ref });
     // Преподавателя мог позвать его ученик — связываем карточку с новым аккаунтом
     await acceptInviteToken(user, req.body.invite);
     const token = signToken(user);

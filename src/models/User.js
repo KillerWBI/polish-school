@@ -53,6 +53,8 @@ const User = sequelize.define('User', {
   // Увиденные туры по вкладкам { "student.vocab": 1, "off": 1 } — чтобы тур шёл один раз на человека,
   // а не на браузер (components/tour/Tour.jsx на фронте)
   tourSeen: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+  // Источник регистрации (метка ?ref= из ссылки или сайт-реферер) — для статистики каналов в админке
+  signupSource: { type: DataTypes.STRING(60), allowNull: true },
   // Тариф учителя (SaaS-подписка). Управляется вебхуками Paddle (billing).
   plan: {
     type: DataTypes.ENUM('free', 'basic', 'pro', 'school'),

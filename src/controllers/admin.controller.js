@@ -14,7 +14,7 @@ const PLANS = ['free', 'basic', 'pro', 'school'];
 // оплаты занятий ученики платят своим учителям, выручкой платформы они не являются.
 const getStats = async (req, res) => {
   try {
-    const [[counts], paying, [ai], demoUsers] = await Promise.all([
+    const [[counts], paying, [ai], demoUsers, sources] = await Promise.all([
       sequelize.query(
         `WITH real AS (
            SELECT id, role, "createdAt" FROM "Users"
@@ -39,6 +39,21 @@ const getStats = async (req, res) => {
         { replacements: { since: monthStart() }, type: sequelize.QueryTypes.SELECT },
       ),
       User.count({ where: { email: { [Op.iLike]: DEMO_EMAIL } } }),
+      // Откуда пришли: учителя, из них добавившие хотя бы одного ученика (начали работать), ученики.
+      // NULL — набрал адрес сам или источник неизвестен (регистрации до 2026-12-11 тоже здесь).
+      sequelize.query(
+        `SELECT "signupSource" AS source,
+                COUNT(*) FILTER (WHERE role = 'teacher')::int AS teachers,
+                COUNT(*) FILTER (WHERE role = 'teacher'
+                  AND EXISTS (SELECT 1 FROM "Students" s WHERE s."teacherId" = u.id))::int AS "teachersActive",
+                COUNT(*) FILTER (WHERE role = 'student')::int AS students
+           FROM "Users" u
+          WHERE active AND role <> 'admin' AND email NOT ILIKE :demo
+          GROUP BY "signupSource"
+          ORDER BY COUNT(*) DESC
+          LIMIT 30`,
+        { replacements: { demo: DEMO_EMAIL }, type: sequelize.QueryTypes.SELECT },
+      ),
     ]);
 
     // Цены — из config/aiBudget (меняются там или переменными Railway PLAN_PRICE_*)
@@ -61,6 +76,7 @@ const getStats = async (req, res) => {
         plans,
         ai: { spent: ai.spent, calls: ai.calls },
         demoUsers,
+        sources,
       },
     });
   } catch (e) {
