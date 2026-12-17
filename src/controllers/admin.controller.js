@@ -5,8 +5,12 @@ const { UNLIMITED } = require('../config/planLimits');
 const { monthlyAiBudget, planPrice, planNet, AI_SHARE } = require('../config/aiBudget');
 const { monthStart } = require('../utils/aiLimit');
 
-// Демо-данные seed-demo.js (домен @linguaflow.demo) — в цифры платформы не входят
+// Демо-данные seed-demo.js — их удаляет `node seed-demo.js --clean`
 const DEMO_EMAIL = '%@linguaflow.demo';
+// Искусственные аккаунты: демо + e2e/ручные тесты. Домены служебные, настоящей почты на них не бывает.
+// В списки и цифры админки не входят.
+const FAKE_EMAILS = [DEMO_EMAIL, '%@example.com', '%@test.local'];
+const REAL_EMAIL = { [Op.and]: FAKE_EMAILS.map((p) => ({ [Op.notILike]: p })) };
 const PLANS = ['free', 'basic', 'pro', 'school'];
 
 // GET /admin/stats — сводка по платформе для владельца.
@@ -18,7 +22,7 @@ const getStats = async (req, res) => {
       sequelize.query(
         `WITH real AS (
            SELECT id, role, "createdAt" FROM "Users"
-            WHERE active AND role <> 'admin' AND email NOT ILIKE :demo
+            WHERE active AND role <> 'admin' AND email NOT ILIKE ALL (ARRAY[:fake])
          )
          SELECT
            COUNT(*) FILTER (WHERE role = 'teacher')::int AS teachers,
@@ -30,10 +34,10 @@ const getStats = async (req, res) => {
             + (SELECT COUNT(*) FROM "IndividualLessons" WHERE "teacherId" IN (SELECT id FROM real)))::int AS lessons,
            (SELECT COUNT(*) FROM "Topics" WHERE "userId" IN (SELECT id FROM real))::int AS tracks
          FROM real`,
-        { replacements: { demo: DEMO_EMAIL }, type: sequelize.QueryTypes.SELECT },
+        { replacements: { fake: FAKE_EMAILS }, type: sequelize.QueryTypes.SELECT },
       ),
       // Демо-учитель держит подписку из песочницы Paddle (тест 2026-07) — это не деньги
-      User.count({ where: { subscriptionStatus: 'active', role: { [Op.ne]: 'admin' }, email: { [Op.notILike]: DEMO_EMAIL } }, group: ['plan'] }),
+      User.count({ where: { subscriptionStatus: 'active', role: { [Op.ne]: 'admin' }, email: REAL_EMAIL }, group: ['plan'] }),
       sequelize.query(
         'SELECT COALESCE(SUM("costUsd"), 0)::float AS spent, COUNT(*)::int AS calls FROM "AiUsageLogs" WHERE "createdAt" >= :since',
         { replacements: { since: monthStart() }, type: sequelize.QueryTypes.SELECT },
@@ -48,11 +52,11 @@ const getStats = async (req, res) => {
                   AND EXISTS (SELECT 1 FROM "Students" s WHERE s."teacherId" = u.id))::int AS "teachersActive",
                 COUNT(*) FILTER (WHERE role = 'student')::int AS students
            FROM "Users" u
-          WHERE active AND role <> 'admin' AND email NOT ILIKE :demo
+          WHERE active AND role <> 'admin' AND email NOT ILIKE ALL (ARRAY[:fake])
           GROUP BY "signupSource"
           ORDER BY COUNT(*) DESC
           LIMIT 30`,
-        { replacements: { demo: DEMO_EMAIL }, type: sequelize.QueryTypes.SELECT },
+        { replacements: { fake: FAKE_EMAILS }, type: sequelize.QueryTypes.SELECT },
       ),
     ]);
 
@@ -93,7 +97,7 @@ const getTeachers = async (req, res) => {
     const offset = (page - 1) * limit;
 
     const { count, rows } = await User.findAndCountAll({
-      where: { role: 'teacher' },
+      where: { role: 'teacher', email: REAL_EMAIL },
       attributes: ['id', 'name', 'email', 'username', 'plan', 'active', 'createdAt', 'emailVerified'],
       order: [['createdAt', 'DESC']],
       limit,
@@ -110,14 +114,14 @@ const getTeachers = async (req, res) => {
   }
 };
 
-// GET /admin/users — все пользователи с фильтрацией по роли
+// GET /admin/users — настоящие пользователи (без демо и тестовых) с фильтрацией по роли
 const getUsers = async (req, res) => {
   try {
     const page  = Math.max(1, parseInt(req.query.page)  || 1);
     const limit = Math.min(100, parseInt(req.query.limit) || 20);
     const offset = (page - 1) * limit;
 
-    const where = {};
+    const where = { email: REAL_EMAIL };
     if (req.query.role) where.role = req.query.role;
     if (req.query.active !== undefined) where.active = req.query.active === 'true';
     const q = String(req.query.q || '').trim().slice(0, 100);
@@ -230,7 +234,7 @@ const getAiUsage = async (req, res) => {
           ORDER BY spent DESC, calls DESC`,
         { replacements: { since }, type: sequelize.QueryTypes.SELECT },
       ),
-      User.count({ where: { subscriptionStatus: 'active', role: { [Op.ne]: 'admin' }, email: { [Op.notILike]: DEMO_EMAIL } }, group: ['plan'] }),
+      User.count({ where: { subscriptionStatus: 'active', role: { [Op.ne]: 'admin' }, email: REAL_EMAIL }, group: ['plan'] }),
     ]);
 
     const payingOf = (plan) => paying.find((p) => p.plan === plan)?.count || 0;

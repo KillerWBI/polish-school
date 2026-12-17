@@ -740,10 +740,10 @@ GET /users/@ivan_petrov/profile
 
 | Method | Path | Auth | Role | Описание |
 |--------|------|------|------|----------|
-| GET | `/admin/stats` | ✅ | admin | KPI платформы: только настоящие пользователи (без демо `@linguaflow.demo` и админа), подписки Paddle (MRR), ИИ за месяц, число демо-аккаунтов |
+| GET | `/admin/stats` | ✅ | admin | KPI платформы: только настоящие пользователи (без демо/тестовых аккаунтов и админа), подписки Paddle (MRR), ИИ за месяц, число демо-аккаунтов |
 | GET | `/admin/ai-usage` | ✅ | admin | Расход ИИ за календарный месяц против чистой выручки подписок (по тарифам + топ-20 пользователей) |
 | GET | `/admin/teachers` | ✅ | admin | Список учителей с тарифом и статусом |
-| GET | `/admin/users` | ✅ | admin | Все пользователи; `?role=&active=&q=` (`q` — поиск по имени/email/нику по всей базе); в ответе `subscriptionStatus` |
+| GET | `/admin/users` | ✅ | admin | Настоящие пользователи (без `@linguaflow.demo`, `@example.com`, `@test.local`); `?role=&active=&q=` (`q` — поиск по имени/email/нику по всей базе); в ответе `subscriptionStatus` |
 | PATCH | `/admin/users/:id/deactivate` | ✅ | admin | Деактивировать пользователя (нельзя другого admin) |
 | PATCH | `/admin/users/:id/activate` | ✅ | admin | Восстановить доступ |
 | PATCH | `/admin/users/:id/role` | ✅ | admin | Учитель ↔ ученик. Роль admin не выдаётся и не снимается (админ один — `ADMIN_EMAIL`) |
