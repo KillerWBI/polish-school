@@ -2,6 +2,7 @@ const { User } = require('../models');
 const {
   verifyWebhook, planForPrice, paddleConfigured,
   getSubscription, cancelSubscription, resumeSubscription,
+  priceForPlan, changeSubscriptionPrice,
 } = require('../services/paddle');
 
 // POST /billing/webhook — приём событий Paddle (billing). Тело — RAW (см. app.js).
@@ -47,7 +48,9 @@ const webhook = async (req, res) => {
         console.log(`[paddle] user ${user.id} → ${plan} (${data.status})`);
       }
     } else if (['subscription.canceled', 'subscription.paused'].includes(type)) {
-      if (user) {
+      // Отмена другой (старой) подписки не должна снимать тариф, оплаченный текущей
+      const isOther = user?.paddleSubscriptionId && data.id && data.id !== user.paddleSubscriptionId;
+      if (user && !isOther) {
         await user.update({
           plan: 'free',
           subscriptionStatus: data.status || 'canceled',
@@ -145,4 +148,31 @@ const resume = async (req, res) => {
   }
 };
 
-module.exports = { webhook, status, cancel, resume };
+// ── POST /billing/change-plan { plan } — другой тариф в той же подписке ──────────
+const LIVE = ['active', 'trialing', 'past_due'];
+
+const changePlan = async (req, res) => {
+  try {
+    const priceId = priceForPlan(req.body?.plan);
+    if (!priceId) return res.status(400).json({ error: 'Неизвестный тариф' });
+
+    const user = await User.findByPk(req.user.id);
+    if (!user?.paddleSubscriptionId || !LIVE.includes(user.subscriptionStatus)) {
+      return res.status(400).json({ error: 'Активной подписки нет' });
+    }
+    if (user.plan === req.body.plan) {
+      return res.status(400).json({ error: 'Этот тариф уже подключён' });
+    }
+
+    const sub = await changeSubscriptionPrice(user.paddleSubscriptionId, priceId);
+    // Тариф берём из ответа Paddle, а не из запроса: что оплачено, то и включаем
+    const plan = planForPrice(sub.items?.[0]?.price?.id) || user.plan;
+    await user.update({ plan, subscriptionStatus: sub.status || user.subscriptionStatus });
+    res.json({ data: { plan, subscriptionStatus: user.subscriptionStatus } });
+  } catch (err) {
+    console.error('[paddle] change-plan:', err.message);
+    res.status(502).json({ error: 'Не удалось сменить тариф. Проверьте карту и попробуйте ещё раз' });
+  }
+};
+
+module.exports = { webhook, status, cancel, resume, changePlan };
