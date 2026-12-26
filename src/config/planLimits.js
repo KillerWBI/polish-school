@@ -1,5 +1,5 @@
 // Лимиты тарифов по роли (анти-абуз + монетизация). Ключи тарифов: free/basic/pro/school
-// (Бесплатный / Базовый $1.99 / Стандартный $3.99 / Максимальный $7.99; реальная валюта — в Paddle).
+// (Бесплатный / Базовый 29 zł / Стандартный 49 zł / Максимальный 99 zł в месяц, цены — в Paddle).
 // aiPerDay — дневной лимит ИИ-запросов (роадмап/тест/карточки/оценка/источники) — главный ресурс (стоит денег).
 //
 // Бесплатный тариф — проба, а не рабочее место: одна группа и три ученика показывают весь цикл
@@ -9,14 +9,14 @@
 const LIMITS = {
   teacher: {
     free:   { groups: 1,   students: 3,    courses: 3,   aiPerDay: 5    },
-    basic:  { groups: 8,   students: 60,   courses: 20,  aiPerDay: 60   },
-    pro:    { groups: 15,  students: 150,  courses: 40,  aiPerDay: 150  },
+    basic:  { groups: 5,   students: 10,   courses: 10,  aiPerDay: 40   },
+    pro:    { groups: 15,  students: 30,   courses: 30,  aiPerDay: 100  },
     school: { groups: 200, students: 3000, courses: 500, aiPerDay: 1000 },
   },
   student: {
     free:   { tracks: 1,   vocab: 50,    notes: 10,   aiPerDay: 5,   goalThemes: 3,  goalsPerMonth: 1  },
-    basic:  { tracks: 8,   vocab: 300,   notes: 100,  aiPerDay: 40,  goalThemes: 6,  goalsPerMonth: 3  },
-    pro:    { tracks: 20,  vocab: 1000,  notes: 500,  aiPerDay: 100, goalThemes: 10, goalsPerMonth: 6  },
+    basic:  { tracks: 20,  vocab: 1000,  notes: 500,  aiPerDay: 50,  goalThemes: 10, goalsPerMonth: 6  },
+    pro:    { tracks: 60,  vocab: 5000,  notes: 2000, aiPerDay: 120, goalThemes: 10, goalsPerMonth: 12 },
     school: { tracks: 200, vocab: 10000, notes: 5000, aiPerDay: 500, goalThemes: 10, goalsPerMonth: 15 },
   },
 };
@@ -24,8 +24,8 @@ const LIMITS = {
 // goalThemes — сколько тем (треков) может быть в одной глобальной цели. Цель считается за 1 трек,
 // её темы в лимит tracks не входят — иначе «Механика» на бесплатном тарифе не помещалась бы вовсе.
 // goalsPerMonth — наброски целей за календарный месяц. Набросок делает сильная модель (Sonnet, ~$0.05–0.07),
-// подробные планы тем — бесплатный Groq. Цели забирают ~40 % месячного бюджета ИИ (config/aiBudget.js):
-//   basic 3 × $0.06 ≈ $0.18 из $0.42 · pro 6 ≈ $0.36 из $0.99 · school 15 ≈ $0.90 из $2.13.
+// подробные планы тем — бесплатный Groq. Цели забирают до четверти месячного бюджета ИИ (config/aiBudget.js):
+//   basic 6 × $0.06 ≈ $0.36 из $1.85 · pro 12 ≈ $0.72 из $3.23 · school 15 ≈ $0.90 из $6.67.
 // Free — 1 в месяц, только на Groq (сильная модель бесплатному тарифу не положена).
 const LABEL = {
   groups: 'групп', students: 'учеников', courses: 'индивидуальных курсов',
