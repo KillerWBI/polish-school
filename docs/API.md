@@ -813,10 +813,10 @@ GET /users/@ivan_petrov/profile
 
 | Method | Path | Auth | Role | Описание |
 |--------|------|------|------|----------|
-| GET | `/notifications` | ✅ | any | Лента колокольчика: непрочитанные + прочитанные за последний час (последние 50); `?unread=true` — только непрочитанные; `meta.unreadCount` |
-| GET | `/notifications/history` | ✅ | any | Полная история событий с пагинацией: `?page=&limit=` (limit ≤ 100); `meta: { page, limit, total, pages }` |
+| GET | `/notifications` | ✅ | any | Лента колокольчика: только непрочитанные и ещё актуальные (последние 50), устаревшие отмечаются прочитанными; `meta.unreadCount` |
+| GET | `/notifications/history` | ✅ | any | История событий (без напоминаний `review_due`) с пагинацией: `?page=&limit=` (limit ≤ 100); `meta: { page, limit, total, pages }` |
 | PATCH | `/notifications/:id/read` | ✅ | any | Отметить одно прочитанным |
-| PATCH | `/notifications/read-all` | ✅ | any | Отметить все прочитанными |
+| PATCH | `/notifications/read-all` | ✅ | any | Отметить все прочитанными; с телом `{ ids: [...] }` — только их |
 
 > `title`/`body` в ответах — на языке интерфейса (`X-Lang`): сервер собирает их из `type` + параметров
 > события (`utils/notifyText.js`). Для типов без перевода — сохранённый текст.

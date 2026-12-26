@@ -1,6 +1,7 @@
 const { Notification } = require('../models');
 const { Op } = require('sequelize');
 const { renderNotification } = require('../utils/notifyText');
+const { dropStale } = require('../utils/notifyRelevance');
 
 // Текст уведомления — на языке интерфейса читателя (X-Lang), а не на том, на котором его сохранили
 const localize = (req, rows) => rows.map((n) => {
@@ -11,30 +12,14 @@ const localize = (req, rows) => rows.map((n) => {
   return json;
 });
 
-// Сколько прочитанное уведомление ещё висит в колокольчике.
-// Убирать сразу нельзя: пользователь кликает по списку, и запись исчезала бы под курсором.
-const READ_GRACE_MS = 60 * 60 * 1000; // 1 час
-
-// GET /notifications — лента колокольчика: непрочитанные + прочитанные за последний час.
-// ?unread=true — только непрочитанные. Всё остальное живёт в «Истории событий».
+// GET /notifications — лента колокольчика: только непрочитанное и ещё актуальное.
+// Просмотренное сюда не попадает, всё остальное живёт в «Истории событий».
 const list = async (req, res) => {
   try {
-    const where = { userId: req.user.id };
-    if (req.query.unread === 'true') {
-      where.readAt = null;
-    } else {
-      where[Op.or] = [
-        { readAt: null },
-        { readAt: { [Op.gt]: new Date(Date.now() - READ_GRACE_MS) } },
-      ];
-    }
-
-    const rows = await Notification.findAll({
-      where,
-      order: [['createdAt', 'DESC']],
-      limit: 50,
-    });
-    const unreadCount = await Notification.count({ where: { userId: req.user.id, readAt: null } });
+    const where = { userId: req.user.id, readAt: null };
+    const unread = await Notification.findAll({ where, order: [['createdAt', 'DESC']], limit: 50 });
+    const rows = await dropStale(req.user.id, unread);
+    const unreadCount = await Notification.count({ where });
 
     res.json({ data: localize(req, rows), meta: { unreadCount } });
   } catch (err) {
@@ -43,14 +28,15 @@ const list = async (req, res) => {
   }
 };
 
-// GET /notifications/history?page=&limit= — полная история событий, включая давно прочитанные
+// GET /notifications/history?page=&limit= — история событий, включая прочитанные.
+// Ежедневных напоминаний о повторении здесь нет: это не событие, задним числом оно бесполезно.
 const history = async (req, res) => {
   try {
     const page  = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 30));
 
     const { rows, count } = await Notification.findAndCountAll({
-      where: { userId: req.user.id },
+      where: { userId: req.user.id, type: { [Op.ne]: 'review_due' } },
       order: [['createdAt', 'DESC']],
       limit,
       offset: (page - 1) * limit,
@@ -76,12 +62,14 @@ const markRead = async (req, res) => {
   }
 };
 
-// PATCH /notifications/read-all — отметить все прочитанными
+// PATCH /notifications/read-all — отметить прочитанными все или только body.ids
+// (показанные в колокольчике: пришедшее, пока он был открыт, не должно пропасть непрочитанным)
 const markAllRead = async (req, res) => {
   try {
+    const ids = req.body?.ids;
     await Notification.update(
       { readAt: new Date() },
-      { where: { userId: req.user.id, readAt: null } }
+      { where: { userId: req.user.id, readAt: null, ...(ids && { id: ids }) } }
     );
     res.json({ data: { ok: true } });
   } catch (err) {
