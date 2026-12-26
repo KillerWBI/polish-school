@@ -3,6 +3,7 @@ const { VocabItem, User } = require('../models');
 const { overLimit, limitFor, planOf } = require('../config/planLimits');
 const { enforceAi } = require('../utils/aiLimit');
 const { generateVocab } = require('../services/aiQuiz');
+const { vocabKey } = require('../utils/vocabKey');
 
 // Интервалы SR (в днях) по числу верных ответов подряд: 1,2,4,8,16,32...
 // nextReviewAt = now + 2^streak дней. Ошибка → показать через 1 час, сброс streak.
@@ -149,6 +150,17 @@ const bulkCreate = async (req, res) => {
   }
 };
 
+// Слова ученика на этом языке, свежие первыми. Старые слова без языка тоже берём — они могли быть на нём.
+const wordsOf = async (userId, language) => {
+  const rows = await VocabItem.findAll({
+    where: { userId, language: { [Op.or]: [language, null] } },
+    attributes: ['word'],
+    order: [['createdAt', 'DESC']],
+    raw: true,
+  });
+  return rows.map((v) => v.word);
+};
+
 // POST /vocab/generate — ИИ подбирает набор слов по теме и сразу кладёт их в словарь.
 // Body { language, nativeLanguage, topic, count(1..100), level }.
 const generate = async (req, res) => {
@@ -162,23 +174,23 @@ const generate = async (req, res) => {
 
     if (await enforceAi(res, req.user.id, 'student')) return; // дневной лимит ИИ (429 если исчерпан)
 
-    // Анти-повтор: одним запросом берём уже существующие слова ЭТОГО языка → отдаём ИИ как avoid,
-    // чтобы он не генерил дубли (без пословной сверки на сервере). Кап 300 — свежие.
-    const existing = await VocabItem.findAll({
-      where: { userId: req.user.id, language },
-      attributes: ['word'],
-      order: [['createdAt', 'DESC']],
-      limit: 300,
-    });
-    const avoid = existing.map((v) => v.word);
+    // Анти-повтор: отдаём весь словарь этого языка, generateVocab отсеет дубли и доберёт новые слова
+    const avoid = await wordsOf(req.user.id, language);
+    const generated = await generateVocab({ language, nativeLanguage, topic, count, level, avoid, userId: req.user.id });
 
-    const words = await generateVocab({ language, nativeLanguage, topic, count, level, avoid, userId: req.user.id });
+    // ИИ отвечает долго: за это время слова могли добавить из другой вкладки — сверяем ещё раз
+    const have = new Set((await wordsOf(req.user.id, language)).map((w) => vocabKey(w, language)));
+    const words = generated.filter((w) => !have.has(vocabKey(w.word, language)));
+
     const r = await insertWords(req.user.id, planOf(req, me), words, language, nativeLanguage);
 
     res.status(201).json({ data: r.created, meta: { generated: words.length, added: r.added, skipped: r.skipped } });
   } catch (err) {
     if (err.code === 'NO_AI_KEY') {
       return res.status(503).json({ error: 'AI не настроен: добавьте AI_API_KEY в .env бэкенда', code: 'NO_AI_KEY' });
+    }
+    if (err.code === 'NO_NEW_WORDS') {
+      return res.status(409).json({ error: err.message, code: err.code });
     }
     console.error('vocab.generate:', err.message);
     res.status(502).json({ error: err.message || 'Не удалось сгенерировать слова', code: err.code || 'AI_ERROR' });

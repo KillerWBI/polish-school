@@ -6,6 +6,7 @@
 // Сменить провайдера (Gemini/OpenRouter/Together/локальный Ollama) = поменять эти 3 строки в .env.
 // Платные уровни (OpenRouter) — config/aiModels.js, бюджет на них — config/aiBudget.js.
 const { normAnswer } = require('../utils/quizScore');
+const { vocabKey } = require('../utils/vocabKey');
 const { premiumProvider, fallbackProvider, actualCostUsd, estimateCostUsd } = require('../config/aiModels');
 const { canAfford, canUsePremium } = require('../config/aiBudget');
 const { aiAccount, logAiUsage } = require('../utils/aiLimit');
@@ -599,21 +600,73 @@ const LEVEL_HINT = {
   advanced:     'продвинутый уровень (C1–C2): более редкие, точные, продвинутые слова',
 };
 
+const VOCAB_AVOID_MAX = 300;          // сколько слов анти-повтора помещаем в промпт
+const VOCAB_MAX_ROUNDS = 3;           // первый запрос + до двух доборов вместо дублей
+const VOCAB_TOPUP_DEADLINE_MS = 45000; // позже добор не начинаем: клиент ждёт ответ 120 с
+
 // Сгенерировать НАБОР слов для изучения языка.
+// Просьбе «без повторов» в промпте верить нельзя (модель отдавала одно слово 10–15 раз),
+// поэтому дубли отсеиваем кодом, а недостающее добираем повторным запросом.
 //   language       — ISO-код изучаемого языка (слова будут на нём), напр. 'pl'
 //   nativeLanguage — ISO-код родного (перевод будет на нём), напр. 'ru'
 //   topic          — тема набора («еда», «для работы официантом», «школа»…)
 //   count          — сколько слов (1..100)
 //   level          — beginner|intermediate|advanced
-//   avoid          — слова, которые уже есть у ученика (не повторять их)
-// Возвращает нормализованный массив [{ word, translation, example }].
+//   avoid          — ВСЕ слова, которые уже есть у ученика, свежие первыми (не повторять их)
+// Возвращает массив уникальных новых слов [{ word, translation, example }] — может быть меньше count.
 const generateVocab = async ({ language, nativeLanguage, topic, count = 20, level = 'beginner', avoid = [], userId }) => {
   const n = Math.min(100, Math.max(1, Number(count) || 20)); // страхуемся: держим 1..100
   const levelHint = LEVEL_HINT[level] || LEVEL_HINT.beginner;
 
-  // Блок анти-повтора: список уже существующих слов, чтобы ИИ дал НОВЫЕ. Ограничиваем 300 (объём промпта).
-  const avoidBlock = Array.isArray(avoid) && avoid.length
-    ? `\nЭти слова у ученика УЖЕ ЕСТЬ — не повторяй их, дай другие:\n${avoid.slice(0, 300).join(', ')}\n`
+  const existing = Array.isArray(avoid) ? avoid : [];
+  const seen = new Set(existing.map((w) => vocabKey(w, language))); // словарь ученика + уже набранное
+  const words = [];
+  const rejected = new Map();   // дубли, которые модель уже предлагала: ключ → слово
+  const startedAt = Date.now();
+  let gotAny = false;
+
+  for (let round = 0; round < VOCAB_MAX_ROUNDS && words.length < n; round++) {
+    if (round > 0 && Date.now() - startedAt > VOCAB_TOPUP_DEADLINE_MS) break;
+
+    // В промпт влезает не весь словарь — первыми идут слова, на которых модель уже повторилась
+    const avoidNow = [...new Set([...rejected.values(), ...words.map((w) => w.word), ...existing])];
+    let batch;
+    try {
+      batch = await requestVocab({
+        language, nativeLanguage, topic, levelHint, userId,
+        count: n - words.length,
+        avoid: avoidNow.slice(0, VOCAB_AVOID_MAX),
+        temperature: round === 0 ? 0.4 : 0.8, // при доборе нужно больше разнообразия
+      });
+    } catch (e) {
+      if (!words.length) throw e;
+      console.warn(`[ai] vocab: добор не удался (${e.message}), отдаём ${words.length} из ${n}`);
+      break;
+    }
+    if (batch.length) gotAny = true;
+
+    for (const w of batch) {
+      const key = vocabKey(w.word, language);
+      if (!key) continue;
+      if (seen.has(key)) { rejected.set(key, w.word); continue; }
+      if (words.length >= n) break;
+      seen.add(key);
+      words.push(w);
+    }
+  }
+
+  if (!words.length) {
+    throw gotAny
+      ? aiError('Новых слов по этой теме не нашлось — всё уже есть в словаре. Уточните тему или смените уровень.', 'NO_NEW_WORDS')
+      : new Error('AI вернул пустой набор слов');
+  }
+  return words;
+};
+
+// Один запрос к ИИ за словами. Ответ нормализован, но НЕ проверен на дубли — это делает generateVocab.
+const requestVocab = async ({ language, nativeLanguage, topic, levelHint, count, avoid, temperature, userId }) => {
+  const avoidBlock = avoid.length
+    ? `\nЭти слова у ученика УЖЕ ЕСТЬ — не повторяй их, дай другие:\n${avoid.join(', ')}\n`
     : '';
 
   const prompt = `Подбери набор слов для изучения языка.
@@ -621,7 +674,7 @@ const generateVocab = async ({ language, nativeLanguage, topic, count = 20, leve
 Язык перевода (ISO-код): "${nativeLanguage}" — перевод каждого слова на этот язык.
 Тема набора: "${topic}".
 Уровень: ${levelHint}.
-Количество слов: ровно ${n} (без повторов, разные слова по теме).
+Количество слов: ровно ${count}. Каждое слово — только ОДИН раз, все слова разные.
 Для каждого слова добавь короткий пример-предложение на языке "${language}" (естественное употребление слова).
 ${avoidBlock}Верни СТРОГО валидный JSON без markdown, без текста вокруг, по схеме:
 {"words":[{"word":"...","translation":"...","example":"..."}]}
@@ -629,7 +682,7 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown, бе
 
   // maxTokens растёт с числом слов (каждое слово + перевод + пример ≈ 55 токенов).
   // Модель изредка возвращает битый JSON — делаем одну повторную попытку (кроме случая «нет ключа»).
-  const opts = { user: prompt, maxTokens: Math.min(8000, 400 + n * 60), temperature: 0.4, task: 'vocab', userId };
+  const opts = { user: prompt, maxTokens: Math.min(8000, 400 + count * 60), temperature, task: 'vocab', userId };
   let parsed;
   try {
     parsed = await chatJSON(opts);
@@ -638,17 +691,13 @@ ${avoidBlock}Верни СТРОГО валидный JSON без markdown, бе
     parsed = await chatJSON(opts);       // вторая попытка на случай кривого JSON
   }
 
-  const words = (Array.isArray(parsed.words) ? parsed.words : [])
+  return (Array.isArray(parsed.words) ? parsed.words : [])
     .map((w) => ({
-      word:        String(w.word || '').trim(),
-      translation: String(w.translation || '').trim(),
-      example:     String(w.example || '').trim() || null, // пустой пример → null
+      word:        String(w?.word || '').trim(),
+      translation: String(w?.translation || '').trim(),
+      example:     String(w?.example || '').trim() || null, // пустой пример → null
     }))
-    .filter((w) => w.word && w.translation) // выкидываем неполные пары
-    .slice(0, n);                           // не больше запрошенного
-
-  if (!words.length) throw new Error('AI вернул пустой набор слов');
-  return words;
+    .filter((w) => w.word && w.translation); // выкидываем неполные пары
 };
 
 module.exports = { extractJson, generateGoalOutline, normalizeGoalOutline, GOAL_MAX_THEMES, GOAL_MAX_SUBTOPICS, GOAL_MAX_STEPS, generateQuiz, normalizeQuestions, generateRoadmap, generateTheory, normalizeTheory, generateFlashcards, generateFlashcardsFromText, gradeOpenAnswers, suggestSources, suggestSourcesForSteps, generateVocab };
