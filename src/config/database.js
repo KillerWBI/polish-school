@@ -15,6 +15,8 @@ const needsSsl = isProd || /sslmode=require|neon\.tech|railway|supabase/.test(db
 const sequelize = new Sequelize(dbUrl, {
   dialect: 'postgres',
   logging: isProd || isTest ? false : console.log,
+  // По умолчанию у Sequelize всего 5 соединений: при 10 одновременных посетителях запросы вставали в очередь.
+  pool: { max: Number(process.env.DB_POOL_MAX) || 20, min: 0, acquire: 30000, idle: 10000 },
   dialectOptions: needsSsl ? { ssl: { require: true, rejectUnauthorized: false } } : {},
 });
 

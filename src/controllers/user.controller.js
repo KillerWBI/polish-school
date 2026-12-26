@@ -41,15 +41,17 @@ const getAll = async (req, res) => {
 
 const getOne = async (req, res) => {
   try {
+    // Только свой аккаунт. Раньше любой преподаватель (регистрация открытая) получал по id
+    // имя и email любого пользователя, а id брал из GET /users. Своих учеников отдаёт /users/me/students.
+    if (req.user.id !== req.params.id) {
+      return res.status(403).json({ error: 'Доступ запрещён' });
+    }
+
     const user = await User.findByPk(req.params.id, {
       attributes: ['id', 'name', 'email', 'role'],
     });
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
-    // студент может смотреть только себя
-    if (req.user.role === 'student' && req.user.id !== req.params.id) {
-      return res.status(403).json({ error: 'Доступ запрещён' });
-    }
 
     res.json({ data: user });
   } catch (err) {
