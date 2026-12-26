@@ -81,17 +81,19 @@ describe('Глобальная цель', () => {
   });
 
   test('создание: цель + темы, в лимит треков идёт только цель', async () => {
+    const { goalThemes, tracks } = LIMITS.student.free;
     const u = await createStudentUser();
-    const res = await post(u, '/api/v1/topics/goals', body(4));
+    const res = await post(u, '/api/v1/topics/goals', body(goalThemes));
     expect(res.status).toBe(201);
     const children = await Topic.findAll({ where: { parentId: res.body.data.id } });
-    expect(children).toHaveLength(4);
+    expect(children).toHaveLength(goalThemes);
     expect(children.every((c) => c.pendingExpand && c.roadmap.length === 3)).toBe(true);
 
-    // 3 трека на free: цель + ещё 2 обычных трека помещаются (темы цели не считаются)
-    await Topic.bulkCreate([{ userId: u.id, title: 'a' }, { userId: u.id, title: 'b' }]);
+    // Темы цели в лимит треков не идут: цель занимает одно место, остальное добираем обычными треками
+    await Topic.bulkCreate(Array.from({ length: tracks - 1 }, (_, n) => ({ userId: u.id, title: `t${n}` })));
     const over = await post(u, '/api/v1/topics/goals', body(2));
     expect(over.status).toBe(403);
+    expect(over.body.resource).toBe('tracks');
   });
 
   test('тем больше, чем позволяет тариф, — 403', async () => {

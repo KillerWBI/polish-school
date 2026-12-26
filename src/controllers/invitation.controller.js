@@ -3,7 +3,7 @@ const { Invitation, Group, User, Student, GroupStudent, TeacherStudent } = requi
 const { resolveStudent } = require('../utils/students');
 const { createNotification } = require('../utils/notify');
 const { sendStudentInviteEmail } = require('../services/email');
-const { LIMITS, planOf } = require('../config/planLimits');
+const { LIMITS, planOf, overLimit } = require('../config/planLimits');
 
 const USER_BRIEF = ['id', 'name', 'username', 'avatar'];
 
@@ -54,6 +54,13 @@ const create = async (req, res) => {
       where: { teacherId: req.user.id, groupId, inviteeUserId, status: 'pending' },
     });
     if (pending) return res.status(400).json({ error: 'Приглашение уже отправлено' });
+
+    // Лимит тарифа на учеников. Отправленные приглашения — занятые места, как и в bulkInvite:
+    // без этой проверки приглашением по нику можно было набрать сколько угодно учеников.
+    const me = await User.findByPk(req.user.id, { attributes: ['plan'] });
+    const usedStudents = await Student.count({ where: { teacherId: req.user.id } });
+    const pendingCount = await Invitation.count({ where: { teacherId: req.user.id, status: 'pending' } });
+    if (overLimit(res, 'teacher', planOf(req, me), 'students', usedStudents + pendingCount)) return;
 
     const invitation = await Invitation.create({
       teacherId: req.user.id,
