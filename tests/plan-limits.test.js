@@ -1,4 +1,4 @@
-const { api, token, resetDb, createTeacher, Student } = require('./helpers');
+const { api, token, resetDb, createTeacher, createStudentUser, Student, Group } = require('./helpers');
 const { LIMITS } = require('../src/config/planLimits');
 
 beforeEach(resetDb);
@@ -65,5 +65,21 @@ describe('Лимиты тарифа на учеников', () => {
       .send({ placeholder: { name: 'Сверх free' }, date: '2026-09-01', time: '11:00' });
 
     expect(res.status).toBe(201);
+  });
+
+  test('приглашение по нику тоже считает лимит: ученики + отправленные приглашения', async () => {
+    const teacher = await createTeacher();
+    const group = await Group.create({ name: 'G', teacherId: teacher.id, schedule: [] });
+    await fillStudents(teacher.id, freeMax - 1);
+    const invite = async () => {
+      const student = await createStudentUser();
+      return api().post(`/api/v1/groups/${group.id}/invitations`)
+        .set('Authorization', `Bearer ${token(teacher)}`).send({ inviteeUserId: student.id });
+    };
+
+    expect((await invite()).status).toBe(201); // последнее место занято приглашением
+    const over = await invite();
+    expect(over.status).toBe(403);
+    expect(over.body).toMatchObject({ code: 'PLAN_LIMIT', resource: 'students' });
   });
 });

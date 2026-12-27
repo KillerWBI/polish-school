@@ -1,7 +1,6 @@
 const { z } = require('zod');
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^\d{2}:\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const placeholderSchema = z.object({
   name:    z.string().trim().min(1, 'Имя заглушки обязательно'),
@@ -10,7 +9,7 @@ const placeholderSchema = z.object({
 
 // POST /individual-lessons — создание урока
 const createIndividualLesson = z.object({
-  date:               z.string().regex(DATE_RE, 'date: формат YYYY-MM-DD'),
+  date:               z.iso.date('date: формат YYYY-MM-DD'),
   time:               z.string().regex(TIME_RE, 'time: формат HH:MM'),
   studentId:          z.string().uuid().nullable().optional(),
   placeholder:        placeholderSchema.optional(),
@@ -24,7 +23,7 @@ const createIndividualLesson = z.object({
 
 // PUT /individual-lessons/:id — обновление урока
 const updateIndividualLesson = z.object({
-  date:           z.string().regex(DATE_RE, 'date: формат YYYY-MM-DD').optional(),
+  date:           z.iso.date('date: формат YYYY-MM-DD').optional(),
   time:           z.string().regex(TIME_RE, 'time: формат HH:MM').optional(),
   topic:          z.string().trim().max(500).nullable().optional(),
   description:    z.string().trim().max(2000).nullable().optional(),

@@ -1,5 +1,5 @@
 const { SupportTicket, User } = require('../models');
-const { sendSupportReplyEmail } = require('../services/email');
+const { sendSupportReplyEmail, sendSupportTicketAlert } = require('../services/email');
 
 // POST /support/ticket — публичная форма (без auth). Если запрос авторизован — привяжем userId.
 const createTicket = async (req, res) => {
@@ -12,6 +12,10 @@ const createTicket = async (req, res) => {
       message,
       language: String(req.get('x-lang') || '').slice(0, 5) || null, // на нём придёт ответ
     });
+    if (process.env.ADMIN_EMAIL) {
+      sendSupportTicketAlert(process.env.ADMIN_EMAIL, ticket)
+        .catch((e) => console.error('[support alert] ошибка:', e.message));
+    }
     res.status(201).json({ data: { id: ticket.id } });
   } catch (err) {
     console.error(err);

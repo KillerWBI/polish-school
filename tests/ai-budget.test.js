@@ -14,9 +14,9 @@ const { generateTheory, generateQuiz } = require('../src/services/aiQuiz');
 
 describe('Бюджет ИИ по формуле от цены тарифа', () => {
   test('(цена − 5 % − $0.50) × 30 %', () => {
-    expect(monthlyAiBudget('basic')).toBeCloseTo((1.99 * 0.95 - 0.5) * 0.3, 6);
-    expect(monthlyAiBudget('pro')).toBeCloseTo((3.99 * 0.95 - 0.5) * 0.3, 6);
-    expect(monthlyAiBudget('school')).toBeCloseTo((7.99 * 0.95 - 0.5) * 0.3, 6);
+    expect(monthlyAiBudget('basic')).toBeCloseTo((7 * 0.95 - 0.5) * 0.3, 6);
+    expect(monthlyAiBudget('pro')).toBeCloseTo((11.85 * 0.95 - 0.5) * 0.3, 6);
+    expect(monthlyAiBudget('school')).toBeCloseTo((23.95 * 0.95 - 0.5) * 0.3, 6);
   });
 
   test('бесплатному — немного на запасной канал, админу — без потолка', () => {

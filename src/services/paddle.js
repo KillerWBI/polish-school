@@ -33,6 +33,13 @@ const planForPrice = (priceId) => {
   return null;
 };
 
+// тариф -> price_id (обратное к planForPrice)
+const priceForPlan = (plan) => ({
+  basic: process.env.PADDLE_PRICE_BASIC,
+  pro: process.env.PADDLE_PRICE_PRO,
+  school: process.env.PADDLE_PRICE_SCHOOL,
+}[plan] || null);
+
 // ── Paddle API (server-side) ────────────────────────────────────────────────────
 // Нужен отдельный ключ PADDLE_API_KEY (не тот, что webhook secret, и не client token).
 // Домен зависит от среды: sandbox и production — разные аккаунты и разные ключи.
@@ -42,12 +49,12 @@ const apiBase = () => (process.env.PADDLE_ENV === 'production'
 
 const paddleConfigured = () => Boolean(process.env.PADDLE_API_KEY);
 
-const paddleApi = async (path, { method = 'GET', body } = {}) => {
+const paddleApi = async (path, { method = 'GET', body, timeoutMs = 10000 } = {}) => {
   if (!paddleConfigured()) throw new Error('PADDLE_API_KEY не задан');
 
   // Без таймаута зависший Paddle подвесил бы и наш запрос
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
@@ -85,9 +92,24 @@ const resumeSubscription = (subscriptionId) =>
     body: { scheduled_change: null },
   });
 
+// Сменить тариф в ЭТОЙ ЖЕ подписке. Новый checkout создал бы вторую, и человек платил бы за обе.
+// Разницу за остаток месяца Paddle списывает сразу; платёж не прошёл — тариф остаётся прежним.
+const changeSubscriptionPrice = (subscriptionId, priceId) =>
+  paddleApi(`/subscriptions/${subscriptionId}`, {
+    method: 'PATCH',
+    body: {
+      items: [{ price_id: priceId, quantity: 1 }],
+      proration_billing_mode: 'prorated_immediately',
+      on_payment_failure: 'prevent_change',
+    },
+    timeoutMs: 30000, // со списанием Paddle отвечает дольше обычного
+  });
+
 module.exports = {
   verifyWebhook,
   planForPrice,
+  priceForPlan,
+  changeSubscriptionPrice,
   paddleConfigured,
   getSubscription,
   cancelSubscription,

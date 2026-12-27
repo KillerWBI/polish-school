@@ -12,7 +12,7 @@ router.put('/me/tour-seen',         auth, validate(tourSeen), ctrl.markTourSeen)
 router.get('/me/students',         auth, isTeacher, ctrl.getMyStudents); // «мои ученики»
 router.get('/search',              auth, isTeacher, validate(searchUser, 'query'), ctrl.searchByUsername); // С3: поиск учеников по нику/имени для приглашения
 
-router.get('/', auth, isTeacher, ctrl.getAll);
+// GET /users (список ВСЕХ учеников платформы) снят: фронт его не вызывает, а отдавал чужие данные.
 router.get('/:id', auth, ctrl.getOne);
 router.put('/:id', auth, validate(updateUser), ctrl.update);
 

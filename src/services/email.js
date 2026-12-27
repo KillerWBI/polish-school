@@ -189,4 +189,12 @@ const sendTeacherInviteEmail = async (to, { studentName, subject, token }, lang)
   });
 };
 
-module.exports = { sendVerificationEmail, sendPasswordResetEmail, sendLessonRequestEmail, sendLessonReminderEmail, sendHomeworkReminderEmail, sendSupportReplyEmail, sendStudentInviteEmail, sendTeacherInviteEmail };
+// Новое обращение в поддержку → владельцу платформы. Без письма обращение видно только в админке.
+const sendSupportTicketAlert = async (to, { name, email, subject, category, message }) => send({
+  to, subject: `[Peravenor] ${category}: ${subject}`, devLabel: 'обращение в поддержку',
+  html: layout({ lang: 'ru', title: 'Новое обращение', lead: `${esc(name)} &lt;${esc(email)}&gt;`,
+    extra: `<p style="color:#0F172A;font-size:15px;line-height:1.6;white-space:pre-wrap;">${esc(message)}</p>`,
+    cta: 'Ответить в админке', url: `${CLIENT_URL.split(',')[0]}/admin` }),
+});
+
+module.exports = { sendSupportTicketAlert, sendVerificationEmail, sendPasswordResetEmail, sendLessonRequestEmail, sendLessonReminderEmail, sendHomeworkReminderEmail, sendSupportReplyEmail, sendStudentInviteEmail, sendTeacherInviteEmail };

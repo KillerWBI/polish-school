@@ -2,14 +2,14 @@
 // Подписка должна оставаться в плюсе: на ИИ уходит только доля того, что остаётся после комиссии Paddle.
 //
 //   бюджет = (цена × (1 − 5 %) − $0.50) × 30 %
-//   basic $1.99 → $0.42 · pro $3.99 → $0.99 · school $7.99 → $2.13
+//   basic 29 zł ≈ $7 → $1.85 · pro 49 zł ≈ $11.85 → $3.23 · school 99 zł ≈ $23.95 → $6.68
 //
 // ⚠️ Поменяли цену тарифа в Paddle — поменяйте её и здесь. Без правки кода: переменная Railway
-// PLAN_PRICE_BASIC / PLAN_PRICE_PRO / PLAN_PRICE_SCHOOL (например 4.99) — бюджет пересчитается сам.
+// PLAN_PRICE_BASIC / PLAN_PRICE_PRO / PLAN_PRICE_SCHOOL (в долларах, например 7.25) — бюджет пересчитается сам.
 const { UNLIMITED } = require('./planLimits');
 
-// Цены тарифов в $ за месяц — должны совпадать с ценами в Paddle
-const PLAN_PRICE_USD = { free: 0, basic: 1.99, pro: 3.99, school: 7.99 };
+// Цены тарифов 29 / 49 / 99 zł в пересчёте на $ (курс ≈4,14): расход ИИ и комиссия Paddle — в долларах
+const PLAN_PRICE_USD = { free: 0, basic: 7, pro: 11.85, school: 23.95 };
 
 // Комиссия Paddle с каждого платежа: 5 % + $0.50
 const PADDLE_FEE_SHARE = 0.05;
